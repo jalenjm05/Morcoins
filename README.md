@@ -16,6 +16,10 @@ Instead of trying to convince consumers one at a time, Morcoin works through **b
 
 Create demand, not just access. Plenty of companies already *allow* crypto payments, and almost no one uses them. Morcoin's job is to make crypto the option people actively choose, by delivering real value to both the businesses we partner with and their customers.
 
+## In this repo
+
+- [`tracker/`](tracker/): a read-only live tracker for Morcoin's USDC wallet activity on Base.
+
 ---
 
 Follow us on X: [@morcoins](https://x.com/morcoins)
