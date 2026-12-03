@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Morcoin: crypto where you already work and shop",
+  title: "Morcoin: worked today? Get paid today.",
   description:
-    "Morcoin partners with businesses to make crypto part of everyday life. Join your company's waitlist.",
+    "Get your wages the same day you work. Once your manager approves your hours, Morcoin pays you in stablecoins that day. Join your company's waitlist.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -15,7 +15,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <a href="/" className="brand">
             <span className="brand-dot" aria-hidden /> Morcoin
           </a>
-          <a href="/#join" className="nav-cta">Join the waitlist</a>
+          <a href="/#join" className="nav-cta">Get early access</a>
         </header>
         {children}
         <footer className="footer">

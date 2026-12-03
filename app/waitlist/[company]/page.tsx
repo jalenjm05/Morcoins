@@ -10,10 +10,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const summary = await getStore().getCompany(company);
   const name = summary?.companyName;
   return {
-    title: name ? `Bring Morcoin to ${name}` : "Start your company's Morcoin waitlist",
+    title: name ? `Same-day pay at ${name}` : "Bring same-day pay to your job",
     description: name
-      ? `Join the ${name} waitlist and help bring crypto to where you work.`
-      : "Be the first from your company to join the Morcoin waitlist.",
+      ? `Join the ${name} waitlist and help bring same-day pay in stablecoins to your job.`
+      : "Be the first from your company to ask for same-day pay with Morcoin.",
   };
 }
 
@@ -35,14 +35,14 @@ export default async function CompanyWaitlist({ params }: Props) {
             <strong>{summary.total}</strong> {summary.total === 1 ? "person has" : "people have"} joined
           </p>
           <p className="lede">
-            People at {summary.companyName} want crypto where they work. Add your name to the
-            list. The more people join, the stronger the case for bringing Morcoin here first.
+            People at {summary.companyName} want to get paid the same day they work. Add your
+            name. The more coworkers join, the stronger the case for bringing Morcoin here first.
           </p>
         </>
       ) : (
         <>
           <h1>No one has started this waitlist yet.</h1>
-          <p className="lede">Be the first from your company to join.</p>
+          <p className="lede">Be the first from your company to ask for same-day pay.</p>
         </>
       )}
       <a className="button" href={joinHref}>Join this waitlist</a>

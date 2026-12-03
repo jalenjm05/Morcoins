@@ -12,81 +12,85 @@ export default async function Home({
       <section className="hero">
         <p className="eyebrow">Early access</p>
         <h1>
-          Crypto, at the places you <span className="accent">already trust.</span>
+          Worked today? <span className="accent">Get paid today.</span>
         </h1>
         <p className="lede">
-          Morcoin partners with businesses to make crypto a real part of how they operate, so
-          using it feels as normal as tapping a card. Tell us where you work and join your
-          company&apos;s waitlist.
+          Morcoin gets you your wages the same day you work. Once your manager approves your
+          hours, your pay arrives in stablecoins, which are digital dollars, that same day. No
+          more waiting for payday.
         </p>
-        <a href="#join" className="button">Join your company&apos;s waitlist</a>
+        <a href="#join" className="button">Get same-day pay at your job</a>
       </section>
 
       <section className="pillars">
         <article>
           <h2>The problem</h2>
           <p>
-            Crypto doesn&apos;t lack money or technology. It lacks everyday use. Most people
-            treat it as something to speculate on, not something they spend, earn, or use.
+            You earn money every shift, but you wait a week or two to actually get it. Bills,
+            gas and groceries don&apos;t wait for payday.
           </p>
         </article>
         <article>
-          <h2>Our angle</h2>
+          <h2>Our fix</h2>
           <p>
-            We don&apos;t try to convince people one at a time. We partner with businesses, and
-            the customers and employees who already trust them become crypto&apos;s next users.
+            As soon as your manager approves your hours, Morcoin pays you for them that same
+            day. The money you earned is yours when you earn it.
           </p>
         </article>
         <article>
-          <h2>Our goal</h2>
+          <h2>Why stablecoins</h2>
           <p>
-            Create demand, not just access. Plenty of companies already allow crypto, and
-            almost no one uses it. We want crypto to be the option people choose.
+            Stablecoins are digital dollars: each one is worth $1. They move in minutes, any
+            day of the week, so your pay isn&apos;t stuck waiting on bank schedules.
           </p>
         </article>
+      </section>
+
+      <section className="how">
+        <h2 className="section-title">How it works</h2>
+        <ol className="steps">
+          <li>
+            <strong>You work your shift.</strong> Clock in and do your job like you always do.
+          </li>
+          <li>
+            <strong>Your manager approves your hours.</strong> The same approval your company
+            already uses.
+          </li>
+          <li>
+            <strong>You get paid that day.</strong> Your wages for those hours arrive in
+            stablecoins the same day, not two weeks later.
+          </li>
+        </ol>
       </section>
 
       <section className="offer">
         <h2 className="section-title">What you&apos;re getting in on</h2>
         <div className="offer-grid">
           <div className="offer-card">
-            <h3>For people</h3>
+            <h3>For workers</h3>
             <ul>
-              <li>Use crypto at the businesses you already go to, with no expertise required.</li>
-              <li>Earn and spend it in ways that make sense day to day, not just hold it.</li>
-              <li>A say in where we go first: the companies with the most signups get Morcoin first.</li>
+              <li>Your pay the same day you earn it, once your hours are approved.</li>
+              <li>Paid in digital dollars that stay worth $1 each.</li>
+              <li>No more stretching to make it to payday.</li>
             </ul>
           </div>
           <div className="offer-card">
             <h3>For businesses</h3>
             <ul>
-              <li>A partner that handles the hard parts of bringing crypto into your business.</li>
-              <li>Real demand: see how many of your own people want it before you start.</li>
-              <li>A way to reach customers who are looking for something new.</li>
+              <li>Offer same-day pay as a benefit that helps you hire and keep people.</li>
+              <li>Pay runs off the hours your managers already approve.</li>
+              <li>Morcoin handles the stablecoin side, so you don&apos;t have to.</li>
             </ul>
           </div>
         </div>
       </section>
 
-      <section className="how">
-        <h2 className="section-title">How the waitlist works</h2>
-        <ol className="steps">
-          <li>
-            <strong>Sign up with your email.</strong> That&apos;s all we need from you.
-          </li>
-          <li>
-            <strong>Tell us where you work.</strong> Just the company name. You join its waitlist
-            alongside your coworkers.
-          </li>
-          <li>
-            <strong>Share it.</strong> The bigger your company&apos;s waitlist, the stronger the case
-            for bringing Morcoin there first.
-          </li>
-        </ol>
-      </section>
-
       <section id="join" className="join">
-        <h2 className="section-title">Join the waitlist</h2>
+        <h2 className="section-title">Want same-day pay where you work?</h2>
+        <p className="section-lede">
+          Join your company&apos;s waitlist. The more of your coworkers sign up, the stronger the
+          case for bringing Morcoin to your job first.
+        </p>
         <SignupForm initialCompany={company ?? ""} />
       </section>
     </main>

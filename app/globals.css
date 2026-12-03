@@ -82,6 +82,7 @@ section { padding: 40px 0; }
 
 /* Form */
 .join { padding-bottom: 72px; }
+.section-lede { color: var(--muted); margin: -12px 0 24px; max-width: 60ch; }
 .form { display: grid; gap: 20px; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .field { display: grid; gap: 8px; font-size: 0.92rem; }
