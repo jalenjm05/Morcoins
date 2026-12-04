@@ -1,6 +1,21 @@
 "use client";
 
 import { useState } from "react";
+import { useCountUp } from "./components/useCountUp";
+
+function Celebration() {
+  return (
+    <div className="burst" aria-hidden>
+      {Array.from({ length: 14 }, (_, i) => (
+        <span key={i} style={{ "--a": `${(360 / 14) * i}deg`, "--d": `${70 + (i % 3) * 30}px` } as React.CSSProperties} />
+      ))}
+    </div>
+  );
+}
+
+function Position({ n }: { n: number }) {
+  return <>{Math.round(useCountUp(n, 900))}</>;
+}
 
 type Result =
   | { status: "joined"; companyName: string; companySlug: string; position: number; companyTotal: number }
@@ -11,6 +26,7 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<Result | null>(null);
   const [copied, setCopied] = useState(false);
+  const [shake, setShake] = useState(false);
 
   async function onSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -32,6 +48,7 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
       setResult(data as Result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+      setShake(true);
     } finally {
       setSending(false);
     }
@@ -39,7 +56,7 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
 
   if (result?.status === "duplicate") {
     return (
-      <div className="card success">
+      <div className="card success pop">
         <h3>You&apos;re already on the list.</h3>
         <p>That email has already joined a waitlist. We&apos;ll be in touch.</p>
       </div>
@@ -50,10 +67,11 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
     const link = `${window.location.origin}/waitlist/${result.companySlug}`;
     const others = result.companyTotal - 1;
     return (
-      <div className="card success">
+      <div className="card success pop">
+        <Celebration />
         <p className="eyebrow">You&apos;re in</p>
         <h3>
-          You&apos;re #{result.position} on the <span className="accent">{result.companyName}</span> waitlist.
+          You&apos;re #<Position n={result.position} /> on the <span className="accent">{result.companyName}</span> waitlist.
         </h3>
         <p>
           {others === 0
@@ -82,7 +100,11 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
   }
 
   return (
-    <form className="card form" onSubmit={onSubmit}>
+    <form
+      className={`card form ${shake ? "shake" : ""}`}
+      onSubmit={onSubmit}
+      onAnimationEnd={(e) => e.target === e.currentTarget && setShake(false)}
+    >
       <div className="row">
         <label className="field">
           <span>Email</span>
@@ -105,8 +127,8 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
       <input name="website" tabIndex={-1} autoComplete="off" className="hp" aria-hidden />
 
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="button" disabled={sending}>
-        {sending ? "Joining…" : "Join the waitlist"}
+      <button className={`button glow ${sending ? "loading" : ""}`} disabled={sending}>
+        {sending ? <span className="spinner" aria-label="Joining" /> : "Join the waitlist"}
       </button>
       <p className="fine">That&apos;s it. We&apos;ll only email you about Morcoin.</p>
     </form>
