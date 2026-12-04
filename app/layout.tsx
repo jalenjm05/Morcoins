@@ -9,8 +9,15 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en">
+    <html lang="en" suppressHydrationWarning>
+      <head>
+        {/* Lets CSS hide scroll-in content only when JS is running to reveal it. */}
+        <script dangerouslySetInnerHTML={{ __html: "document.documentElement.classList.add('js')" }} />
+      </head>
       <body>
+        <div className="orbs" aria-hidden>
+          <span /><span /><span />
+        </div>
         <header className="nav">
           <a href="/" className="brand">
             <span className="brand-dot" aria-hidden /> Morcoin
