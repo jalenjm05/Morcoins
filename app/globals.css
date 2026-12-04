@@ -291,3 +291,65 @@ input:focus { outline: none; border-color: var(--accent-strong); box-shadow: 0 0
 
 /* Hover lift must beat the scroll-in reset. */
 .js .pillars .reveal.is-visible:hover { transform: translateY(-4px); }
+
+/* ---------- Nav links ---------- */
+.nav-links { display: flex; align-items: center; gap: 6px; }
+.nav-link { font-size: 0.9rem; font-weight: 600; color: var(--muted); text-decoration: none; padding: 8px 12px; border-radius: 999px; transition: color 0.2s, background 0.2s; }
+.nav-link:hover { color: var(--text); background: rgba(255, 255, 255, 0.05); }
+.footer-links { display: inline-flex; gap: 18px; }
+.talk { margin-top: 20px; animation: card-in 0.5s var(--ease) 0.25s both; }
+.talk span { transition: transform 0.25s var(--spring); }
+.talk:hover span { transform: translateX(4px); }
+
+/* ---------- Contact page ---------- */
+.contact-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; align-items: start; padding-top: 64px; padding-bottom: 80px; }
+.contact-points { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.contact-points li { position: relative; padding-left: 30px; color: var(--muted); }
+.contact-points li::before {
+  content: ""; position: absolute; left: 0; top: 4px; width: 18px; height: 18px; border-radius: 50%;
+  background: rgba(94, 224, 160, 0.15) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8.5l2.5 2.5L12 5.5' fill='none' stroke='%235ee0a0' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 12px no-repeat;
+}
+textarea {
+  width: 100%; font: inherit; color: var(--text); background: var(--surface-2); resize: vertical; min-height: 130px;
+  border: 1px solid var(--border); border-radius: 12px; padding: 13px 14px; transition: border-color 0.2s, box-shadow 0.2s;
+}
+textarea:hover { border-color: #343b52; }
+textarea:focus { outline: none; border-color: var(--accent-strong); box-shadow: 0 0 0 4px rgba(79, 124, 255, 0.2); }
+input[aria-invalid="true"], textarea[aria-invalid="true"] { border-color: var(--error); }
+input[aria-invalid="true"]:focus, textarea[aria-invalid="true"]:focus { box-shadow: 0 0 0 4px rgba(255, 138, 138, 0.18); }
+.field-error { color: var(--error); font-size: 0.82rem; animation: fade-up 0.25s var(--ease) both; }
+.field-foot { display: flex; justify-content: space-between; gap: 12px; min-height: 1.2em; }
+.input-wrap { position: relative; }
+.input-wrap input { padding-right: 96px; }
+.input-wrap.valid input { border-color: rgba(94, 224, 160, 0.6); }
+.kind-badge {
+  position: absolute; right: 10px; top: 50%; transform: translateY(-50%);
+  display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 999px;
+  background: rgba(94, 224, 160, 0.15); color: var(--success); font-size: 0.78rem; font-weight: 700;
+  animation: badge-in 0.35s var(--spring) both;
+}
+@keyframes badge-in { from { opacity: 0; transform: translateY(-50%) scale(0.6); } to { opacity: 1; transform: translateY(-50%) scale(1); } }
+.contact-sent { text-align: center; display: grid; justify-items: center; gap: 4px; padding: 40px 24px; }
+.contact-sent .button { margin-top: 12px; }
+.check-circle {
+  width: 72px; height: 72px; border-radius: 50%; display: grid; place-items: center; margin-bottom: 12px;
+  background: var(--success); color: #062015; animation: icon-pop 0.6s var(--spring) both;
+  box-shadow: 0 0 0 10px rgba(94, 224, 160, 0.15);
+}
+.check-circle path { stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw 0.45s var(--ease) 0.3s forwards; }
+@keyframes draw { to { stroke-dashoffset: 0; } }
+
+@media (max-width: 860px) {
+  .contact-grid { grid-template-columns: 1fr; gap: 32px; padding-top: 36px; }
+}
+@media (max-width: 480px) {
+  .nav-link { padding: 8px 8px; font-size: 0.85rem; }
+  .nav-cta { padding: 8px 12px; font-size: 0.85rem; }
+  .brand { font-size: 1.05rem; }
+}
+.nav-link, .nav-cta { white-space: nowrap; }
+.cta-short { display: none; }
+@media (max-width: 370px) {
+  .cta-long { display: none; }
+  .cta-short { display: inline; }
+}

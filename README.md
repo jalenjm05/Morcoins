@@ -26,6 +26,7 @@ This repo holds Morcoin's landing page and waitlist (Next.js).
 
 - **`/`**: landing page plus signup. People give two things: an email and the name of the company they work for.
 - **`/waitlist/<company>`**: a shareable page for each company's waitlist, showing how many people have joined. Variations like "Acme Inc." and "ACME corp" share one waitlist.
+- **`/contact`**: contact form for businesses (business name, email or phone, inquiry). Only a valid email address or phone number is accepted. Each inquiry is saved to the database and emailed to the team.
 - **`/api/stats`**: signup counts per company for the team, never emails. Requires `Authorization: Bearer <ADMIN_TOKEN>`.
 
 ### Run locally
@@ -42,3 +43,9 @@ Without a database, signups are saved to `.data/signups.json`, which is for loca
 1. Import this repo in Vercel.
 2. Add a Postgres database (Vercel → Storage → Neon) so `DATABASE_URL` is set. The `signups` table is created automatically.
 3. Set `ADMIN_TOKEN` to a long random string. See `.env.example`.
+4. For contact-form emails, create a free [Resend](https://resend.com) account and an API key, then set:
+   - `RESEND_API_KEY`: the key
+   - `CONTACT_TO_EMAIL`: the inbox that receives inquiries. Until you verify your own domain in Resend, this must be the email your Resend account was created with.
+   - `CONTACT_FROM_EMAIL` (optional): a sender on your verified domain, e.g. `Morcoin <hello@yourdomain.com>`.
+
+   Redeploy after adding them. Inquiries are always saved to the `inquiries` table, even if an email fails to send.

@@ -22,12 +22,21 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           <a href="/" className="brand">
             <span className="brand-dot" aria-hidden /> Morcoin
           </a>
-          <a href="/#join" className="nav-cta">Get early access</a>
+          <nav className="nav-links">
+            <a href="/contact" className="nav-link">For businesses</a>
+            <a href="/#join" className="nav-cta">
+              <span className="cta-long">Get early access</span>
+              <span className="cta-short">Join</span>
+            </a>
+          </nav>
         </header>
         {children}
         <footer className="footer">
           <span>© {new Date().getFullYear()} Morcoin</span>
-          <a href="https://x.com/morcoins" target="_blank" rel="noreferrer">@morcoins on X</a>
+          <span className="footer-links">
+            <a href="/contact">Contact</a>
+            <a href="https://x.com/morcoins" target="_blank" rel="noreferrer">@morcoins on X</a>
+          </span>
         </footer>
       </body>
     </html>
