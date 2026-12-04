@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morcoin Wallets</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --hover: rgba(11, 11, 11, 0.04);
+  --accent: #2370cd;
+  --series-in: #257de0;
+  --series-out: #f47230;
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --critical-ink: #b42324;
+  --good-wash: rgba(10, 172, 35, 0.08);
+  --warning-wash: rgba(251, 179, 21, 0.12);
+  --critical-wash: rgba(220, 60, 61, 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --hover: rgba(255, 255, 255, 0.05);
+    --accent: #519ced;
+    --series-in: #338ced;
+    --series-out: #e76624;
+    --good-ink: #53c556;
+    --critical-ink: #eb6263;
+    --good-wash: rgba(10, 172, 35, 0.14);
+    --warning-wash: rgba(251, 179, 21, 0.12);
+    --critical-wash: rgba(220, 60, 61, 0.16);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface: #191919;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.10);
+  --hover: rgba(255, 255, 255, 0.05);
+  --accent: #519ced;
+  --series-in: #338ced;
+  --series-out: #e76624;
+  --good-ink: #53c556;
+  --critical-ink: #eb6263;
+  --good-wash: rgba(10, 172, 35, 0.14);
+  --warning-wash: rgba(251, 179, 21, 0.12);
+  --critical-wash: rgba(220, 60, 61, 0.16);
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: var(--accent); }
+button, select, input { font: inherit; color: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px 48px; }
+
+/* Header */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 20px 0 16px; }
+.brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+.brand h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.brand span { color: var(--ink-2); font-size: 14px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+.badge.demo { background: var(--warning-wash); border-color: transparent; font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); flex: none; }
+.dot.good { background: var(--good); box-shadow: 0 0 0 3px var(--good-wash); }
+.dot.warning { background: var(--warning); }
+.dot.critical { background: var(--critical); }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; text-decoration: none; color: var(--ink); font-size: 14px; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+
+/* Health banner */
+.health { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--border); }
+.health.ok { background: var(--good-wash); }
+.health.bad { background: var(--critical-wash); }
+.health .icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; }
+.health.ok .icon { background: var(--good); }
+.health.bad .icon { background: var(--critical); }
+.health strong { display: block; font-size: 16px; }
+.health p { margin: 2px 0 0; color: var(--ink-2); }
+
+/* Filters */
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 16px; }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; overflow-x: auto; max-width: 100%; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; font-size: 14px; color: var(--ink-2); }
+.seg button:hover { background: var(--hover); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 600; }
+select, input[type="search"] { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; }
+
+/* Cards & tiles */
+.grid { display: grid; gap: 16px; }
+.tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
+.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 16px; }
+@media (max-width: 900px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .tiles { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+.card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.card .sub { margin: 2px 0 12px; color: var(--ink-2); font-size: 13px; }
+.card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 2px; overflow-wrap: anywhere; }
+.tile .note { color: var(--ink-2); font-size: 13px; }
+
+/* Chart */
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.chart { position: relative; margin-top: 8px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .hit { fill: transparent; cursor: default; }
+.chart .hit:hover, .chart .hit:focus { fill: var(--hover); outline: none; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; z-index: 2; }
+.tooltip .t { color: var(--ink-2); margin-bottom: 4px; }
+.tooltip .r { display: flex; align-items: center; gap: 8px; }
+.tooltip .key { width: 12px; height: 2px; border-radius: 1px; }
+.tooltip b { font-variant-numeric: tabular-nums; }
+.empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+
+/* Tables & lists */
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-weight: 500; color: var(--ink-2); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+td { padding: 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+
+.wallet { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.wallet-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.wallet:last-child { border-bottom: 0; }
+.wallet .bal { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.check.ok { color: var(--good-ink); }
+.check.bad { color: var(--critical-ink); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+
+.alert { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; }
+.alert.critical { background: var(--critical-wash); }
+.alert.warning { background: var(--warning-wash); }
+.alert .sev { flex: none; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; height: fit-content; color: #fff; }
+.alert.critical .sev { background: var(--critical); }
+.alert.warning .sev { background: var(--warning); color: #0b0b0b; }
+.alert strong { display: block; }
+.alert p { margin: 2px 0 4px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.allclear { display: flex; gap: 8px; align-items: center; color: var(--good-ink); padding: 8px 0; }
+
+.feed-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--grid); align-items: start; }
+.feed-item:last-child { border-bottom: 0; }
+.dir { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; background: var(--hover); color: var(--ink-2); }
+.dir.in { background: color-mix(in srgb, var(--series-in) 14%, transparent); color: var(--series-in); }
+.dir.out { background: color-mix(in srgb, var(--series-out) 16%, transparent); color: var(--series-out); }
+.feed-item .what { font-weight: 550; overflow-wrap: anywhere; }
+.feed-item .meta { color: var(--ink-2); font-size: 13px; }
+.amt { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.amt.in { color: var(--good-ink); }
+.flag { display: inline-block; font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--warning-wash); color: var(--ink); margin-left: 4px; }
+.flag.critical { background: var(--critical-wash); color: var(--critical-ink); }
+.feed-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.more { margin-top: 12px; text-align: center; }
+
+details.how { margin-top: 16px; }
+details.how summary { cursor: pointer; font-weight: 650; }
+details.how ol { padding-left: 20px; margin: 12px 0 0; }
+details.how li { margin-bottom: 8px; }
+details.how dt { font-weight: 600; margin-top: 10px; }
+details.how dd { margin: 2px 0 0; color: var(--ink-2); }
+footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: center; }
+.stale { opacity: 0.6; transition: opacity .2s; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <header>
+    <div class="brand"><h1>Morcoin</h1><span>Wallet activity</span></div>
+    <span class="badge demo" id="demoBadge" hidden>Demo data: not real money</span>
+    <span class="badge" id="netBadge"></span>
+    <span class="badge" id="livePill"><span class="dot"></span><span>Connecting…</span></span>
+    <a class="btn" href="/export.csv" download>Download CSV</a>
+  </header>
+
+  <div class="health" id="health" role="status" aria-live="polite"></div>
+
+  <div class="filters" role="group" aria-label="Filters">
+    <div class="seg" id="range" role="group" aria-label="Date range">
+      <button data-range="today">Today</button>
+      <button data-range="7">Last 7 days</button>
+      <button data-range="30">Last 30 days</button>
+      <button data-range="month">This month</button>
+      <button data-range="all">All time</button>
+    </div>
+    <label class="sr" for="walletFilter">Wallet</label>
+    <select id="walletFilter"><option value="">All wallets</option></select>
+  </div>
+
+  <section class="grid tiles" id="tiles" aria-label="Key numbers"></section>
+
+  <section class="card" aria-labelledby="chartTitle">
+    <div class="card-head">
+      <div>
+        <h2 id="chartTitle">Money in and out</h2>
+        <p class="sub" id="chartSub"></p>
+      </div>
+      <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
+        <div class="legend"><span><i class="swatch" style="background:var(--series-in)"></i>Money in</span><span><i class="swatch" style="background:var(--series-out)"></i>Money out</span></div>
+        <button class="btn" id="tableToggle" aria-pressed="false">Show as table</button>
+      </div>
+    </div>
+    <div class="chart" id="chart"></div>
+    <div class="scroll" id="chartTable" hidden></div>
+  </section>
+
+  <div class="grid two">
+    <section class="card" aria-labelledby="walletsTitle">
+      <h2 id="walletsTitle">Our wallets</h2>
+      <p class="sub">Balances right now. Each is checked against the blockchain after every update.</p>
+      <div id="wallets"></div>
+    </section>
+    <section class="card" aria-labelledby="attnTitle">
+      <h2 id="attnTitle">Needs attention</h2>
+      <p class="sub">Anything unusual the tracker found, across all time.</p>
+      <div id="attention"></div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:16px" aria-labelledby="payTitle">
+    <h2 id="payTitle">Employee pay</h2>
+    <p class="sub" id="paySub"></p>
+    <div class="scroll" id="pay"></div>
+  </section>
+
+  <section class="card" style="margin-top:16px" aria-labelledby="feedTitle">
+    <h2 id="feedTitle">Activity</h2>
+    <p class="sub">Every USDC payment, newest first. "Proof" opens the payment's public record on the blockchain.</p>
+    <div class="feed-tools">
+      <div class="seg" id="kind" role="group" aria-label="Type of activity">
+        <button data-kind="all">All</button>
+        <button data-kind="incoming">Money in</button>
+        <button data-kind="outgoing">Money out</button>
+        <button data-kind="internal">Between our wallets</button>
+        <button data-kind="flagged">Flagged</button>
+      </div>
+      <label class="sr" for="search">Search</label>
+      <input type="search" id="search" placeholder="Search names">
+    </div>
+    <div id="feed"></div>
+    <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
+  </section>
+
+  <details class="card how">
+    <summary>How this works</summary>
+    <ol>
+      <li><strong>Our money lives in wallets on the Base blockchain.</strong> A blockchain is a public record of payments that nobody can quietly edit. We hold USDC, a digital dollar where 1 USDC is meant to equal $1.</li>
+      <li><strong>The tracker reads that record every few seconds.</strong> It only reads. It has no keys and cannot move money, and neither can this page.</li>
+      <li><strong>It waits for each payment to be confirmed.</strong> A payment counts once a few more blocks have been added after it (about 10–20 seconds), so what you see here is final.</li>
+      <li><strong>It names each payment</strong> using our address book: employees, vendors and our own wallets. Anything not in the address book is flagged.</li>
+      <li><strong>It double-checks itself.</strong> After every update it adds up our records and compares them with the real balances on the blockchain. If they ever differ, the banner at the top turns red.</li>
+    </ol>
+    <dl>
+      <dt>Wallet</dt><dd>An account on the blockchain, identified by an address like 0x3f5C…9a21.</dd>
+      <dt>Money in / money out</dt><dd>Payments from or to someone outside the company. Moving money between our own wallets isn't counted as either.</dd>
+      <dt>Network fee</dt><dd>A tiny charge, paid in ETH, for each payment we send. On Base it's usually a fraction of a cent.</dd>
+      <dt>Proof</dt><dd>A link to Basescan, a public website showing the payment exactly as recorded on the blockchain.</dd>
+      <dt>Possible scam: imitating address</dt><dd>Scammers send tiny or $0 payments from addresses that look like ones we use, hoping someone copies the wrong one later. Never copy an address from the activity list. Always use the saved address book.</dd>
+    </dl>
+  </details>
+
+  <footer>Read-only. This dashboard cannot move money. Updates every 5 seconds.</footer>
+</div>
+
+<script>
+"use strict";
+const state = {
+  data: null,
+  range: localGet("range") || "30",
+  wallet: "",
+  kind: "all",
+  search: "",
+  shown: 40,
+  table: false,
+  fetchError: null,
+};
+
+function localGet(k) { try { return localStorage.getItem("morcoin." + k); } catch { return null; } }
+function localSet(k, v) { try { localStorage.setItem("morcoin." + k, v); } catch {} }
+
+// ---- DOM helpers (all text goes through textContent) ----
+function el(tag, attrs, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k === "text") n.textContent = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const c of kids.flat()) if (c != null) n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  return n;
+}
+function svg(tag, attrs) {
+  const n = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (const [k, v] of Object.entries(attrs || {})) n.setAttribute(k, v);
+  return n;
+}
+function replace(id, ...kids) { const n = document.getElementById(id); n.replaceChildren(...kids.flat()); return n; }
+
+// ---- Money: exact integer math (USDC has 6 decimals) ----
+const UNIT = 1000000n;
+function usd(raw, opts = {}) {
+  let v = BigInt(raw);
+  const neg = v < 0n; if (neg) v = -v;
+  if (v > 0n && v < 10000n) return (neg ? "−" : "") + "<$0.01";
+  const cents = (v + 5000n) / 10000n;
+  const whole = (cents / 100n).toLocaleString("en-US");
+  const frac = (cents % 100n).toString().padStart(2, "0");
+  const sign = neg ? "−" : opts.plus ? "+" : "";
+  return `${sign}$${whole}.${frac}`;
+}
+function eth(str) {
+  // Two significant digits is plenty for a fee: 0.0000033 ETH.
+  const v = Number(str);
+  if (!(v > 0)) return "0 ETH";
+  return v.toFixed(Math.min(18, Math.max(2, 1 - Math.floor(Math.log10(v))))) + " ETH";
+}
+
+// ---- Time ----
+function ago(iso) {
+  if (!iso) return "never";
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000));
+  if (s < 5) return "just now";
+  if (s < 60) return `${s}s ago`;
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return `${Math.floor(s / 86400)} days ago`;
+}
+function startOfDay(d) { const x = new Date(d); x.setHours(0, 0, 0, 0); return x; }
+function when(iso) {
+  const d = new Date(iso), today = startOfDay(new Date());
+  const t = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const day = startOfDay(d);
+  const diff = Math.round((today - day) / 86400000);
+  if (diff === 0) return `Today ${t}`;
+  if (diff === 1) return `Yesterday ${t}`;
+  return d.toLocaleDateString([], { month: "short", day: "numeric", year: d.getFullYear() === today.getFullYear() ? undefined : "numeric" }) + " " + t;
+}
+function rangeStart() {
+  const now = new Date(), today = startOfDay(now);
+  switch (state.range) {
+    case "today": return today;
+    case "7": return new Date(today.getFullYear(), today.getMonth(), today.getDate() - 6);
+    case "30": return new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+    case "month": return new Date(today.getFullYear(), today.getMonth(), 1);
+    default: return null;
+  }
+}
+const RANGE_TEXT = { today: "today", "7": "in the last 7 days", "30": "in the last 30 days", month: "this month", all: "all time" };
+
+// ---- Filtering ----
+// Signed effect of a transfer on the selected wallet(s): + in, − out, 0 for
+// moves between our own wallets when looking at all wallets together.
+function flow(r) {
+  const v = BigInt(r.amountRaw);
+  if (!state.wallet) return r.direction === "incoming" ? v : r.direction === "outgoing" ? -v : 0n;
+  if (r.direction === "internal") return r.counterparty === state.wallet ? v : r.wallet === state.wallet ? -v : 0n;
+  if (r.wallet !== state.wallet) return 0n;
+  return r.direction === "incoming" ? v : -v;
+}
+function involvesWallet(r) {
+  return !state.wallet || r.wallet === state.wallet || (r.direction === "internal" && r.counterparty === state.wallet);
+}
+function inRange(r) { const s = rangeStart(); return !s || Date.parse(r.time) >= s.getTime(); }
+function scoped() { return state.data.transfers.filter((r) => inRange(r) && involvesWallet(r)); }
+
+// ---- Rendering ----
+function render() {
+  const d = state.data;
+  if (!d) return;
+  document.getElementById("app").classList.remove("stale");
+  document.getElementById("demoBadge").hidden = !d.demo;
+  replace("netBadge", d.network.isTestnet ? "Base test network" : "Base");
+  renderLive();
+  renderHealth();
+  renderTiles();
+  renderChart();
+  renderWallets();
+  renderAttention();
+  renderPay();
+  renderFeed();
+  for (const b of document.querySelectorAll("#range button")) b.setAttribute("aria-pressed", String(b.dataset.range === state.range));
+  for (const b of document.querySelectorAll("#kind button")) b.setAttribute("aria-pressed", String(b.dataset.kind === state.kind));
+}
+
+function renderLive() {
+  const d = state.data, s = d && d.status;
+  let cls = "good", text;
+  if (state.fetchError) { cls = "critical"; text = "Dashboard lost contact with the tracker"; }
+  else if (s.consecutiveFailures > 0) { cls = "warning"; text = `Reconnecting to the blockchain… (last update ${ago(s.lastSuccessAt)})`; }
+  else if (!s.lastSuccessAt) { cls = "warning"; text = "Catching up…"; }
+  else text = `Live · updated ${ago(s.lastSuccessAt)}`;
+  replace("livePill", el("span", { class: "dot " + cls }), el("span", { text }));
+}
+
+function renderHealth() {
+  const h = state.data.health;
+  const box = replace("health",
+    el("div", { class: "icon", "aria-hidden": "true", text: h.ok ? "✓" : "!" }),
+    el("div", {}, el("strong", { text: h.headline }), el("p", { text: h.detail })));
+  box.className = "health " + (h.ok ? "ok" : "bad");
+}
+
+function tile(label, value, note) {
+  return el("div", { class: "card tile" }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), el("div", { class: "note", text: note }));
+}
+
+function renderTiles() {
+  const d = state.data, rs = scoped(), period = RANGE_TEXT[state.range];
+  const balance = state.wallet ? (d.wallets.find((w) => w.name === state.wallet) || { balanceRaw: "0" }).balanceRaw : d.totalBalanceRaw;
+  let toStaff = 0n, payments = 0, people = new Set(), received = 0n, receivedCount = 0;
+  for (const r of rs) {
+    const f = flow(r);
+    if (f < 0n && r.counterpartyKind === "employee") { toStaff -= f; payments++; people.add(r.counterparty); }
+    if (f > 0n) { received += f; receivedCount++; }
+  }
+  const crit = d.attention.filter((a) => a.severity === "critical").length;
+  replace("tiles",
+    tile(state.wallet ? `${state.wallet} balance` : "Money in our wallets", usd(balance), "Right now, in USDC (1 USDC ≈ $1)"),
+    tile("Paid to employees", usd(toStaff), `${payments} payment${payments === 1 ? "" : "s"} to ${people.size} ${people.size === 1 ? "person" : "people"} ${period}`),
+    tile(state.wallet ? `Received by ${state.wallet}` : "Money received", usd(received), `${receivedCount} payment${receivedCount === 1 ? "" : "s"} ${period}`),
+    tile("Needs attention", String(d.attention.length), d.attention.length === 0 ? "Nothing unusual found" : crit ? `${crit} serious, see below` : "Worth a look, see below"));
+}
+
+function buckets() {
+  const rs = scoped();
+  const hourly = state.range === "today";
+  let start = rangeStart();
+  if (!start) start = rs.length ? startOfDay(new Date(Math.min(...rs.map((r) => Date.parse(r.time))))) : startOfDay(new Date());
+  const out = [];
+  const now = new Date();
+  for (let t = new Date(start); t <= now; ) {
+    const next = hourly ? new Date(t.getTime() + 3600000) : new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1);
+    out.push({ start: new Date(t), end: next, in: 0n, out: 0n });
+    t = next;
+  }
+  for (const r of rs) {
+    const ts = Date.parse(r.time), f = flow(r);
+    const b = out.find((x) => ts >= x.start.getTime() && ts < x.end.getTime());
+    if (!b || f === 0n) continue;
+    if (f > 0n) b.in += f; else b.out -= f;
+  }
+  return { list: out, hourly };
+}
+function bucketLabel(b, hourly, long) {
+  if (hourly) return b.start.toLocaleTimeString([], { hour: "numeric" });
+  return b.start.toLocaleDateString([], long ? { weekday: "short", month: "short", day: "numeric" } : { month: "short", day: "numeric" });
+}
+function niceStep(v) {
+  if (v <= 0) return 25;
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 2, 5, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+function tickLabel(dollars, top) {
+  if (dollars === 0) return "$0";
+  if (top >= 10000) return dollars >= 1e6 ? "$" + +(dollars / 1e6).toFixed(1) + "M" : "$" + +(dollars / 1e3).toFixed(1) + "K";
+  return "$" + dollars.toLocaleString("en-US");
+}
+
+let chartKey = "";
+function renderChart(force) {
+  if (!state.data) return;
+  const t = state.data.transfers;
+  // Redraw only when something visible changed, so a hover isn't interrupted by the 5s refresh.
+  const key = [t.length, t[0] && t[0].txHash, state.range, state.wallet, state.table, document.getElementById("chart").clientWidth, new Date().getHours()].join("|");
+  if (key === chartKey && !force) return;
+  chartKey = key;
+  const { list, hourly } = buckets();
+  replace("chartSub", `${hourly ? "Per hour" : "Per day"}, ${RANGE_TEXT[state.range]}. ${state.wallet ? `Includes transfers to and from our other wallets.` : "Transfers between our own wallets aren't counted."}`);
+  document.getElementById("chart").hidden = state.table;
+  document.getElementById("chartTable").hidden = !state.table;
+  document.getElementById("tableToggle").textContent = state.table ? "Show as chart" : "Show as table";
+  document.getElementById("tableToggle").setAttribute("aria-pressed", String(state.table));
+
+  // Table view (always available; the chart's accessible alternative).
+  replace("chartTable", el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { text: hourly ? "Hour" : "Day" }), el("th", { class: "num", text: "Money in" }), el("th", { class: "num", text: "Money out" }))),
+    el("tbody", {}, [...list].reverse().map((b) => el("tr", {}, el("td", { text: bucketLabel(b, hourly, true) }), el("td", { class: "num", text: usd(b.in) }), el("td", { class: "num", text: usd(b.out) }))))));
+  if (state.table) return;
+
+  const host = document.getElementById("chart");
+  host.replaceChildren();
+  const W = Math.max(280, host.clientWidth || 600), H = 220;
+  const m = { l: 48, r: 8, t: 10, b: 26 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const toNum = (v) => Number(v) / 1e6;
+  const peak = Math.max(0, ...list.map((b) => Math.max(toNum(b.in), toNum(b.out))));
+  const step = niceStep(peak / 4), ticks = Math.max(1, Math.ceil(peak / step)), max = step * ticks;
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img", "aria-label": "Money in and out chart. Use 'Show as table' for the numbers." });
+
+  for (let i = 0; i <= ticks; i++) {
+    const y = m.t + ih - (ih * i) / ticks;
+    s.append(svg("line", { x1: m.l, x2: W - m.r, y1: y, y2: y, stroke: i === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+    const t = svg("text", { x: m.l - 6, y: y + 4, "text-anchor": "end" });
+    t.textContent = tickLabel(step * i, max);
+    s.append(t);
+  }
+
+  const band = iw / Math.max(1, list.length);
+  const bw = Math.max(2, Math.min(24, (band - 6) / 2));
+  const labelEvery = Math.ceil(list.length / Math.max(1, Math.floor(iw / 64)));
+  const tip = el("div", { class: "tooltip", hidden: true });
+  host.append(tip);
+
+  const bar = (x, v, color) => {
+    const h = (toNum(v) / max) * ih;
+    if (h <= 0) return null;
+    const r = Math.min(4, h, bw / 2), y = m.t + ih - h, w = bw;
+    // Rounded at the data end, square at the baseline.
+    const d = `M${x},${m.t + ih} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${m.t + ih} Z`;
+    return svg("path", { d, fill: color });
+  };
+
+  const hits = [];
+  list.forEach((b, i) => {
+    const cx = m.l + band * i + band / 2;
+    const a = bar(cx - bw - 1, b.in, "var(--series-in)");
+    const o = bar(cx + 1, b.out, "var(--series-out)");
+    if (a) s.append(a);
+    if (o) s.append(o);
+    if (i % labelEvery === 0) {
+      const t = svg("text", { x: cx, y: H - 8, "text-anchor": "middle" });
+      t.textContent = bucketLabel(b, hourly, false);
+      s.append(t);
+    }
+    const hit = svg("rect", { class: "hit", x: m.l + band * i, y: m.t, width: band, height: ih, tabindex: 0, "aria-label": `${bucketLabel(b, hourly, true)}: in ${usd(b.in)}, out ${usd(b.out)}` });
+    const show = () => {
+      tip.replaceChildren(
+        el("div", { class: "t", text: bucketLabel(b, hourly, true) }),
+        el("div", { class: "r" }, el("i", { class: "key", style: "background:var(--series-in)" }), el("b", { text: usd(b.in) }), el("span", { class: "muted", text: "in" })),
+        el("div", { class: "r" }, el("i", { class: "key", style: "background:var(--series-out)" }), el("b", { text: usd(b.out) }), el("span", { class: "muted", text: "out" })));
+      tip.hidden = false;
+      const left = Math.min(Math.max(0, (cx / W) * host.clientWidth - tip.offsetWidth / 2), host.clientWidth - tip.offsetWidth);
+      tip.style.left = left + "px";
+      tip.style.top = "0px";
+    };
+    hit.addEventListener("pointerenter", show);
+    hit.addEventListener("focus", show);
+    hit.addEventListener("pointerleave", () => (tip.hidden = true));
+    hit.addEventListener("blur", () => (tip.hidden = true));
+    hits.push(hit);
+  });
+  s.append(...hits); // on top of everything so the whole column responds
+  host.append(s);
+}
+
+function renderWallets() {
+  replace("wallets", state.data.wallets.map((w) => {
+    const check = w.matchesChain === null
+      ? el("span", { class: "check muted", text: "Not checked yet" })
+      : w.matchesChain
+        ? el("span", { class: "check ok" }, "✓ Matches the blockchain", el("span", { class: "muted", text: ` · checked ${ago(w.checkedAt)}` }))
+        : el("span", { class: "check bad", text: "✕ Doesn't match the blockchain. See Needs attention." });
+    return el("div", { class: "wallet" },
+      el("div", { class: "wallet-top" },
+        el("div", {}, el("strong", { text: w.name }), el("span", { class: "muted small", text: `  ${w.kind}` })),
+        el("div", { class: "bal", text: usd(w.balanceRaw) })),
+      check,
+      el("div", { class: "mono muted", text: w.address }));
+  }));
+}
+
+function renderAttention() {
+  const a = state.data.attention;
+  if (a.length === 0) return replace("attention", el("div", { class: "allclear" }, "✓ Nothing needs attention."));
+  replace("attention", [...a].sort((x, y) => (x.severity === y.severity ? Date.parse(y.time || 0) - Date.parse(x.time || 0) : x.severity === "critical" ? -1 : 1)).map((i) =>
+    el("div", { class: "alert " + i.severity },
+      el("span", { class: "sev", text: i.severity === "critical" ? "Serious" : "Check" }),
+      el("div", { style: "min-width:0" },
+        el("strong", { text: i.title }),
+        el("p", { text: i.detail }),
+        el("div", { class: "small muted" }, i.time ? when(i.time) : "", i.explorer ? " · " : "", i.explorer ? el("a", { href: i.explorer, target: "_blank", rel: "noopener noreferrer", text: "Proof ↗" }) : "")))));
+}
+
+function renderPay() {
+  const byPerson = new Map();
+  for (const r of scoped()) {
+    const f = flow(r);
+    if (f >= 0n || r.counterpartyKind !== "employee") continue;
+    const p = byPerson.get(r.counterparty) || { name: r.counterparty, total: 0n, count: 0, last: r.time, today: 0n };
+    p.total -= f; p.count++;
+    if (Date.parse(r.time) > Date.parse(p.last)) p.last = r.time;
+    if (Date.parse(r.time) >= startOfDay(new Date()).getTime()) p.today -= f;
+    byPerson.set(r.counterparty, p);
+  }
+  replace("paySub", `Wages paid ${RANGE_TEXT[state.range]}, by person. With same-day pay, each approved shift shows up here once it's paid.`);
+  const ps = [...byPerson.values()].sort((a, b) => (b.total > a.total ? 1 : b.total < a.total ? -1 : 0));
+  if (ps.length === 0) return replace("pay", el("div", { class: "empty", text: `No wages paid ${RANGE_TEXT[state.range]}.` }));
+  replace("pay", el("table", {},
+    el("thead", {}, el("tr", {}, el("th", { text: "Employee" }), el("th", { class: "num", text: "Payments" }), el("th", { class: "num", text: "Paid today" }), el("th", { class: "num", text: "Total" }), el("th", { class: "num", text: "Last paid" }))),
+    el("tbody", {}, ps.map((p) => el("tr", {},
+      el("td", { text: p.name }),
+      el("td", { class: "num", text: String(p.count) }),
+      el("td", { class: "num", text: p.today > 0n ? usd(p.today) : "—" }),
+      el("td", { class: "num" }, el("strong", { text: usd(p.total) })),
+      el("td", { class: "num muted", text: when(p.last) }))))));
+}
+
+function sentence(r) {
+  if (r.direction === "incoming") return `${r.counterparty === "UNKNOWN" ? "Unknown sender" : r.counterparty} paid ${r.wallet}`;
+  if (r.direction === "outgoing") return `${r.wallet} paid ${r.counterparty === "UNKNOWN" ? "an unknown address" : r.counterparty}`;
+  return `Moved from ${r.wallet} to ${r.counterparty}`;
+}
+
+function renderFeed() {
+  const q = state.search.trim().toLowerCase();
+  const rs = scoped().filter((r) =>
+    (state.kind === "all" || (state.kind === "flagged" ? r.flags.length > 0 : r.direction === state.kind)) &&
+    (!q || [r.wallet, r.counterparty, r.counterpartyKind, r.counterpartyAddress].some((s) => String(s).toLowerCase().includes(q))));
+  if (rs.length === 0) { replace("feed", el("div", { class: "empty", text: "No activity matches these filters." })); document.getElementById("moreBtn").hidden = true; return; }
+  replace("feed", rs.slice(0, state.shown).map((r) => {
+    const f = flow(r);
+    const dir = r.direction === "internal" ? (!state.wallet ? "" : f > 0n ? "in" : f < 0n ? "out" : "") : r.direction === "incoming" ? "in" : "out";
+    const flags = r.flags;
+    const look = flags.find((x) => x.startsWith("lookalike_of:"));
+    const tags = [];
+    if (look) tags.push(el("span", { class: "flag critical", text: "Possible scam" }));
+    else if (flags.includes("unknown_counterparty")) tags.push(el("span", { class: "flag", text: "Not in address book" }));
+    const meta = [when(r.time), "Confirmed"];
+    if (r.counterpartyKind) meta.push(r.counterpartyKind);
+    if (r.gasFeeEth) meta.push(`network fee ${eth(r.gasFeeEth)}`);
+    return el("div", { class: "feed-item" },
+      el("div", { class: "dir " + dir, "aria-hidden": "true", text: dir === "in" ? "↓" : dir === "out" ? "↑" : "⇄" }),
+      el("div", { style: "min-width:0" },
+        el("div", { class: "what" }, sentence(r), ...tags),
+        el("div", { class: "meta" }, meta.join(" · "), " · ", el("a", { href: r.explorer, target: "_blank", rel: "noopener noreferrer", text: "Proof ↗" }))),
+      el("div", { class: "amt " + (dir === "in" ? "in" : ""), text: dir === "in" ? usd(r.amountRaw, { plus: true }) : dir === "out" ? usd(-BigInt(r.amountRaw)) : usd(r.amountRaw) }));
+  }));
+  const more = document.getElementById("moreBtn");
+  more.hidden = rs.length <= state.shown;
+  more.textContent = `Show more (${rs.length - state.shown} older)`;
+}
+
+// ---- Data loading ----
+async function load() {
+  try {
+    const res = await fetch("/api/summary", { cache: "no-store" });
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    const data = await res.json();
+    const prevWallets = state.data && state.data.wallets.map((w) => w.name).join();
+    state.data = data;
+    state.fetchError = null;
+    if (prevWallets !== data.wallets.map((w) => w.name).join()) {
+      const sel = document.getElementById("walletFilter");
+      sel.replaceChildren(el("option", { value: "", text: "All wallets" }), ...data.wallets.map((w) => el("option", { value: w.name, text: w.name })));
+      sel.value = state.wallet;
+    }
+  } catch (e) {
+    state.fetchError = e;
+    document.getElementById("app").classList.add("stale");
+  }
+  if (state.data) render(); else renderLiveOnly();
+}
+function renderLiveOnly() {
+  replace("livePill", el("span", { class: "dot critical" }), el("span", { text: "Can't reach the tracker. Is it running?" }));
+}
+
+document.getElementById("range").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.range = b.dataset.range; state.shown = 40; localSet("range", state.range); render();
+});
+document.getElementById("kind").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  state.kind = b.dataset.kind; state.shown = 40; render();
+});
+document.getElementById("walletFilter").addEventListener("change", (e) => { state.wallet = e.target.value; state.shown = 40; render(); });
+document.getElementById("search").addEventListener("input", (e) => { state.search = e.target.value; state.shown = 40; renderFeed(); });
+document.getElementById("moreBtn").addEventListener("click", () => { state.shown += 40; renderFeed(); });
+document.getElementById("tableToggle").addEventListener("click", () => { state.table = !state.table; renderChart(); });
+let resizeTimer;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => renderChart(true), 150); });
+
+load();
+setInterval(load, 5000);
+</script>
+</body>
+</html>

@@ -19,6 +19,35 @@ It follows fixed rules and uses no AI: the same blockchain data always produces 
 - **Records gas fees** (in ETH) for transactions our wallets paid for. A batch payment's fee appears once, not per recipient.
 - **Exports CSV** for bookkeeping, oldest first, with a Basescan link for each transfer.
 
+## Dashboard
+
+A live web page for managers and owners, written in plain language.
+
+![Dashboard](docs/dashboard.png)
+
+Try it with simulated data (no wallets or network needed):
+
+```bash
+npm run tracker -- dashboard --demo
+```
+
+Then open http://localhost:4000. With your real config, drop `--demo`.
+
+What it shows:
+
+- **Health banner**: green when our records match the blockchain for every wallet. It turns red if they don't, or if the blockchain can't be reached.
+- **Key numbers**: money in our wallets right now, wages paid, money received, and how many items need attention.
+- **Money in and out** per day (per hour for "Today"), with a table view.
+- **Our wallets**: each balance, and when it was last checked against the blockchain.
+- **Needs attention**: possible scams, unknown senders or recipients, and balance mismatches, each explained in a sentence with a link to proof.
+- **Employee pay**: what each person was paid in the period, including today.
+- **Activity**: every payment as a sentence ("Payroll paid Maya Johnson") with a link to its public record on Basescan. Filter by type or search by name.
+- Filters for date range and wallet apply to the whole page. There's also a CSV download.
+
+The `dashboard` command also keeps syncing, so you don't need a separate `watch`. The page refreshes every 5 seconds.
+
+**Access:** it listens only on this computer (`127.0.0.1`) and has no login. To show it to others on your network, use `--host 0.0.0.0`, but anyone who can reach it will see wallet activity. Add a login before putting it on the internet. The dashboard is read-only either way: it cannot move money.
+
 ## Setup
 
 Requires Node.js 22.18 or newer.
@@ -51,6 +80,7 @@ npm run tracker -- sync         # catch up once and exit
 npm run tracker -- list         # recent transfers
 npm run tracker -- export --out november.csv
 npm run tracker -- balances     # ledger vs on-chain balance per wallet
+npm run tracker -- dashboard    # live web dashboard at http://localhost:4000
 ```
 
 Example `watch` output:
@@ -79,5 +109,7 @@ npm run typecheck
 
 - **Live USD prices.** Amounts are recorded in exact USDC. A depeg check (recording the USDC/USD price at each transfer) and the USD value of gas fees are next.
 - **Multisig gas fees.** With a Safe multisig, gas is paid by whichever signer executes the transaction. Add signer addresses as wallets, or a future "fee payers" list, to record those fees.
-- **Alerts** beyond the terminal (email or Slack), and a web dashboard.
+- **Alerts** beyond the terminal (email or Slack).
+- **Dashboard login** and hosting, so owners can open it from anywhere.
+- **Hours approvals.** The dashboard shows wages once paid. Linking each payment to the approved shift it pays for comes with the approvals system.
 - **Exchange accounts** (Coinbase and others), whose internal movements don't appear on-chain.

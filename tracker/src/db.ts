@@ -133,6 +133,20 @@ export class Ledger {
       .run(Number(r.block), r.wallet, r.expected.toString(), r.actual.toString(), r.ok ? 1 : 0);
   }
 
+  /** Most recent balance check for each wallet. */
+  latestReconciliations(): (Reconciliation & { checkedAt: string })[] {
+    const rs = this.db.prepare(`SELECT r.* FROM reconciliations r
+      JOIN (SELECT wallet_address, MAX(id) AS id FROM reconciliations GROUP BY wallet_address) m ON m.id = r.id`).all() as any[];
+    return rs.map((r) => ({
+      block: BigInt(r.block_number),
+      wallet: r.wallet_address,
+      expected: BigInt(r.expected_raw),
+      actual: BigInt(r.actual_raw),
+      ok: r.ok === 1,
+      checkedAt: r.checked_at.replace(" ", "T") + "Z",
+    }));
+  }
+
   transfers(limit?: number): (StoredTransfer & { feeWei: bigint | null; feePayer: Address | null })[] {
     const sql = `SELECT t.*, f.fee_wei, f.payer_address FROM transfers t LEFT JOIN tx_fees f ON f.tx_hash = t.tx_hash
       ORDER BY t.block_number DESC, t.log_index DESC ${limit ? "LIMIT " + Math.floor(limit) : ""}`;

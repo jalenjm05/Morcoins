@@ -6,6 +6,9 @@ import { Ledger, type StoredTransfer } from "./db.ts";
 import { Tracker } from "./tracker.ts";
 import { AddressBook, formatUnits } from "./classify.ts";
 import { describe, rows, toCsv, toRow } from "./report.ts";
+import { newStatus, runLive } from "./live.ts";
+import { startServer } from "./server.ts";
+import { createDemo } from "./demo.ts";
 
 const HELP = `Morcoin USDC tracker (read-only)
 
@@ -17,6 +20,9 @@ Commands:
   list [--limit n] Show recorded transfers, newest first
   export [--out f] Write all transfers to CSV (default: transfers.csv)
   balances         Ledger balance vs on-chain balance for each wallet
+  dashboard        Live web dashboard for managers and owners (also keeps syncing)
+    --demo         Use simulated demo data instead of a real chain
+    --port n       Port to serve on (default 4000)
 
 Options:
   --config path    Address book and settings (default: config/wallets.json)
@@ -29,13 +35,17 @@ const { positionals, values } = parseArgs({
     limit: { type: "string", default: "50" },
     out: { type: "string", default: "transfers.csv" },
     help: { type: "boolean", short: "h" },
+    demo: { type: "boolean", default: false },
+    port: { type: "string", default: "4000" },
+    host: { type: "string", default: "127.0.0.1" },
   },
 });
 
 const cmd = positionals[0];
 if (!cmd || values.help) { console.log(HELP); process.exit(0); }
 
-const cfg = loadConfig(values.config!);
+const demo = cmd === "dashboard" && values.demo ? await createDemo() : null;
+const cfg = demo ? demo.cfg : loadConfig(values.config!);
 const ledger = new Ledger(cfg.dbPath);
 
 function printNew(cfg: Config, fresh: StoredTransfer[]) {
@@ -52,32 +62,41 @@ function printReconciliation(results: Awaited<ReturnType<Tracker["reconcile"]>>)
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
 async function main() {
   switch (cmd) {
-    case "sync":
+    case "sync": {
+      const tracker = new Tracker(cfg, viemReader(cfg.network, cfg.rpcUrl), ledger);
+      const r = await tracker.syncOnce();
+      printNew(cfg, r.newTransfers);
+      printReconciliation(r.reconciliations);
+      console.log(`Synced through block ${ledger.checkpoint()}. ${r.newTransfers.length} new transfer(s).`);
+      return;
+    }
     case "watch": {
       const tracker = new Tracker(cfg, viemReader(cfg.network, cfg.rpcUrl), ledger);
       console.log(`Tracking ${cfg.wallets.length} wallet(s) on ${cfg.network.name}, USDC ${cfg.network.usdc}, ${cfg.confirmations} confirmations`);
-      let failures = 0;
-      while (true) {
-        try {
-          const r = await tracker.syncOnce();
-          printNew(cfg, r.newTransfers);
-          printReconciliation(r.reconciliations);
-          if (cmd === "sync") {
-            console.log(`Synced through block ${ledger.checkpoint()}. ${r.newTransfers.length} new transfer(s).`);
-            return;
-          }
-          failures = 0;
-        } catch (e) {
-          if (cmd === "sync") throw e;
-          failures++;
-          console.error(`sync failed (attempt ${failures}): ${(e as Error).message}`);
-        }
-        await sleep(Math.min(cfg.pollSeconds * 1000 * 2 ** failures, 5 * 60_000));
+      await runLive(tracker, newStatus(true), cfg.pollSeconds, (r) => {
+        printNew(cfg, r.newTransfers);
+        printReconciliation(r.reconciliations);
+      });
+      return;
+    }
+    case "dashboard": {
+      const chain = demo ? demo.chain : viemReader(cfg.network, cfg.rpcUrl);
+      const tracker = new Tracker(cfg, chain, ledger);
+      const status = newStatus(true);
+      const port = Number(values.port);
+      await startServer({ cfg, ledger, status, demo: !!demo, host: values.host!, port });
+      console.log(`Dashboard${demo ? " (DEMO DATA)" : ""}: http://${values.host === "0.0.0.0" ? "localhost" : values.host}:${port}`);
+      if (values.host !== "127.0.0.1" && values.host !== "localhost") {
+        console.log("!! The dashboard has no login. Anyone who can reach this address can see wallet activity.");
       }
+      if (demo) setInterval(() => void demo.tick(), 2000);
+      await runLive(tracker, status, cfg.pollSeconds, (r) => {
+        printNew(cfg, r.newTransfers.slice(-5));
+        printReconciliation(r.reconciliations);
+      });
+      return;
     }
     case "list": {
       const rs = rows(cfg, ledger, Number(values.limit));

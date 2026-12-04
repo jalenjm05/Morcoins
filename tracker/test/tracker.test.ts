@@ -9,7 +9,7 @@ import { Tracker } from "../src/tracker.ts";
 import { rows, toCsv } from "../src/report.ts";
 import { AddressBook, classify, formatUnits } from "../src/classify.ts";
 import { NETWORKS } from "../src/networks.ts";
-import { FakeChain } from "./fake-chain.ts";
+import { SimulatedChain as FakeChain } from "../src/simulated-chain.ts";
 
 const USDC = NETWORKS["base-sepolia"].usdc;
 const FAKE_USDC = "0x00000000000000000000000000000000000fa4e0" as Address;
@@ -125,9 +125,9 @@ test("flags unknown, look-alike and zero-value transfers", async () => {
   chain.height = 200n;
   await tracker.syncOnce();
   const byAddr = Object.fromEntries(rows(cfg, ledger).map((r) => [r.counterpartyAddress, r]));
-  assert.equal(byAddr[STRANGER].flags, "unknown_counterparty");
+  assert.deepEqual(byAddr[STRANGER].flags, ["unknown_counterparty"]);
   assert.equal(byAddr[STRANGER].counterparty, "UNKNOWN");
-  assert.equal(byAddr[JANE_LOOKALIKE].flags, "unknown_counterparty lookalike_of:Jane Doe zero_value");
+  assert.deepEqual(byAddr[JANE_LOOKALIKE].flags, ["unknown_counterparty", "lookalike_of:Jane Doe", "zero_value"]);
 });
 
 test("a batch payroll in one transaction records each payment and the fee once", async () => {
@@ -216,7 +216,7 @@ test("renaming a contact relabels past transfers", async () => {
   assert.equal(rows(cfg, ledger)[0].counterparty, "UNKNOWN");
   const updated = { ...cfg, contacts: [...cfg.contacts, { name: "New Client", kind: "customer", address: STRANGER }] };
   assert.equal(rows(updated, ledger)[0].counterparty, "New Client");
-  assert.equal(rows(updated, ledger)[0].flags, "");
+  assert.deepEqual(rows(updated, ledger)[0].flags, []);
 });
 
 test("config rejects bad input", () => {
@@ -231,8 +231,8 @@ test("CSV export is oldest-first and safe to open in spreadsheets", () => {
   const book = new AddressBook({ wallets: [{ name: "T", kind: "treasury", address: TREASURY }], contacts: [] });
   assert.equal(classify(book, STRANGER, TREASURY, 1n).direction, "incoming");
   const csv = toCsv([
-    { time: "2", block: "2", direction: "incoming", wallet: "T", counterparty: "=HYPERLINK(\"x\")", counterpartyKind: "", counterpartyAddress: STRANGER, amountUsdc: "1", gasFeeEth: "", flags: "", txHash: "0xb", logIndex: 0, explorer: "" },
-    { time: "1", block: "1", direction: "incoming", wallet: "T", counterparty: "A, Inc", counterpartyKind: "", counterpartyAddress: STRANGER, amountUsdc: "1", gasFeeEth: "", flags: "", txHash: "0xa", logIndex: 0, explorer: "" },
+    { time: "2", block: "2", direction: "incoming", wallet: "T", counterparty: "=HYPERLINK(\"x\")", counterpartyKind: "", counterpartyAddress: STRANGER, amountUsdc: "1", amountRaw: "1000000", gasFeeEth: "", flags: [], txHash: "0xb", logIndex: 0, explorer: "" },
+    { time: "1", block: "1", direction: "incoming", wallet: "T", counterparty: "A, Inc", counterpartyKind: "", counterpartyAddress: STRANGER, amountUsdc: "1", amountRaw: "1000000", gasFeeEth: "", flags: [], txHash: "0xa", logIndex: 0, explorer: "" },
   ]);
   const lines = csv.trim().split("\n");
   assert.ok(lines[1].startsWith("1,"));

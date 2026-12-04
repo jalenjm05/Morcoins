@@ -1,8 +1,8 @@
-import type { Address } from "../src/config.ts";
-import type { ChainReader, RawTransfer, TxFee } from "../src/chain.ts";
+import type { Address } from "./config.ts";
+import type { ChainReader, RawTransfer, TxFee } from "./chain.ts";
 
-/** In-memory chain: tokens, balances and transfers, queryable like an RPC node. */
-export class FakeChain implements ChainReader {
+/** In-memory chain used by tests and the dashboard demo. Never touches a real network. */
+export class SimulatedChain implements ChainReader {
   height = 0n;
   logs: (RawTransfer & { token: Address })[] = [];
   initial = new Map<string, bigint>(); // `${token}:${holder}` -> balance at block 0
@@ -42,7 +42,8 @@ export class FakeChain implements ChainReader {
       .map(({ token: _t, ...l }) => l);
   }
 
-  async blockTime(block: bigint) { return 1_764_000_000n + block * 2n; }
+  genesisTime = 1_764_000_000n; // unix seconds of block 0; Base makes a block every 2s
+  async blockTime(block: bigint) { return this.genesisTime + block * 2n; }
 
   async txFee(hash: `0x${string}`) {
     this.calls.txFee++;

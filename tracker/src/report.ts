@@ -11,8 +11,10 @@ export interface Row {
   counterpartyKind: string;
   counterpartyAddress: string;
   amountUsdc: string;
+  /** Exact amount in the token's smallest unit (USDC: millionths). */
+  amountRaw: string;
   gasFeeEth: string;
-  flags: string;
+  flags: string[];
   txHash: string;
   logIndex: number;
   explorer: string;
@@ -29,8 +31,9 @@ export function toRow(cfg: Config, book: AddressBook, t: StoredTransfer & { feeW
     counterpartyKind: c.counterpartyKind ?? "",
     counterpartyAddress: c.counterpartyAddress,
     amountUsdc: formatUnits(t.value, cfg.network.usdcDecimals),
+    amountRaw: t.value.toString(),
     gasFeeEth: showFee && t.feeWei != null ? formatUnits(t.feeWei, 18) : "",
-    flags: c.flags.join(" "),
+    flags: c.flags,
     txHash: t.txHash,
     logIndex: t.logIndex,
     explorer: cfg.network.explorerTxUrl + t.txHash,
@@ -56,7 +59,7 @@ const COLUMNS: (keyof Row)[] = [
 ];
 
 function csvCell(v: unknown): string {
-  let s = String(v);
+  let s = Array.isArray(v) ? v.join("; ") : String(v);
   // Stop spreadsheet apps from treating names as formulas.
   if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
   return /[",\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -72,6 +75,6 @@ export function toCsv(rs: Row[]): string {
 export function describe(r: Row): string {
   const arrow = r.direction === "incoming" ? `${r.counterparty} -> ${r.wallet}` : `${r.wallet} -> ${r.counterparty}`;
   const tag = { incoming: "IN ", outgoing: "OUT", internal: "INT" }[r.direction];
-  const warn = r.flags ? `  !! ${r.flags}` : "";
+  const warn = r.flags.length ? `  !! ${r.flags.join(", ")}` : "";
   return `${r.time}  ${tag}  ${r.amountUsdc.padStart(12)} USDC  ${arrow}  ${r.txHash.slice(0, 10)}…${warn}`;
 }
