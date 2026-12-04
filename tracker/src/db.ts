@@ -79,10 +79,11 @@ export class Ledger {
 
   /**
    * Records one scanned block range atomically: either all of its transfers,
-   * fees and the new checkpoint are saved, or none are. Returns transfers that
+   * fees and the new checkpoint are saved, or none are. `toBlock` null saves
+   * without moving the checkpoint (used when back-filling a new wallet). Returns transfers that
    * were new (re-scanning a range never creates duplicates).
    */
-  commitRange(toBlock: bigint, transfers: StoredTransfer[], fees: Map<string, TxFee>): StoredTransfer[] {
+  commitRange(toBlock: bigint | null, transfers: StoredTransfer[], fees: Map<string, TxFee>): StoredTransfer[] {
     const insert = this.db.prepare(`INSERT OR IGNORE INTO transfers
       (tx_hash, log_index, block_number, block_time, from_address, to_address, amount_raw)
       VALUES (?, ?, ?, ?, ?, ?, ?)`);
@@ -95,7 +96,7 @@ export class Ledger {
         if (r.changes > 0) fresh.push(t);
       }
       for (const [hash, f] of fees) insertFee.run(hash, f.payer, f.feeWei.toString());
-      this.setMeta("last_block", toBlock.toString());
+      if (toBlock !== null) this.setMeta("last_block", toBlock.toString());
       this.db.exec("COMMIT");
     } catch (e) {
       this.db.exec("ROLLBACK");

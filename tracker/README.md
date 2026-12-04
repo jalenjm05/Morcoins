@@ -31,7 +31,7 @@ Try it with simulated data (no wallets or network needed):
 npm run tracker -- dashboard --demo
 ```
 
-Then open http://localhost:4000. With your real config, drop `--demo`.
+It prints one-time sign-in links for a Morcoin admin, a manager and a worker at each of two demo businesses. Open each in its own private window to compare what each person sees. With your real config, drop `--demo`.
 
 What it shows:
 
@@ -46,7 +46,54 @@ What it shows:
 
 The `dashboard` command also keeps syncing, so you don't need a separate `watch`. The page refreshes every 5 seconds.
 
-**Access:** it listens only on this computer (`127.0.0.1`) and has no login. To show it to others on your network, use `--host 0.0.0.0`, but anyone who can reach it will see wallet activity. Add a login before putting it on the internet. The dashboard is read-only either way: it cannot move money.
+The dashboard is read-only: it cannot move money.
+
+## Accounts and who sees what
+
+Everyone signs in with a **passkey** (Face ID, fingerprint or device PIN). There are no passwords to leak or phish.
+
+| Role | Sees |
+|---|---|
+| `worker` | Only payments from their employer's payout wallet to their own wallet: "Bean There Coffee paid you $143.00" |
+| `manager` | Only their own business: its payout wallet, its workers' pay, its alerts |
+| `admin` | Morcoin staff: every business |
+
+This is enforced on the server for every request (`src/scope.ts`). The page never receives data outside the viewer's scope.
+
+**Setting people up** (Morcoin staff, on the server):
+
+```bash
+# First Morcoin admin
+npm run tracker -- accounts add-person --role admin --email you@morcoin.com --name "Your Name"
+
+# Onboard a business: its payout wallet must also be listed under "wallets" in config/wallets.json
+npm run tracker -- accounts add-business --name "Bean There Coffee" --wallet 0x…
+npm run tracker -- accounts add-person --role manager --business "Bean There Coffee" --email rosa@… --name "Rosa Diaz"
+npm run tracker -- accounts add-person --role worker  --business "Bean There Coffee" --email maya@… --name "Maya Johnson" --wallet 0x…
+
+npm run tracker -- accounts list
+npm run tracker -- accounts invite  --email maya@…   # new link, e.g. for a new phone
+npm run tracker -- accounts disable --email maya@…   # blocks sign-in immediately
+```
+
+Each `add-person` prints a **one-time invite link**. The person opens it and creates a passkey, and the link stops working. Links expire after 72 hours. Send them privately: whoever opens an unused link can claim that account.
+
+Adding a new payout wallet to the config is safe on an existing ledger: the tracker back-fills that wallet's history on its next run.
+
+**Security details:**
+- Invite and session tokens are random 256-bit values. Only their hashes are stored, so a copy of the database can't be used to sign in.
+- Sessions last 12 hours, in an `HttpOnly`, `SameSite=Strict` cookie (also `Secure` over HTTPS).
+- Sign-in requests are rate-limited, and must come from the dashboard's own address.
+- Passkeys require user verification (biometric or PIN). Each sign-in challenge works once and expires after 5 minutes.
+- Accounts live in `morcoin-accounts.db`, separate from the ledger. **Back it up.** The ledger can be rebuilt from the blockchain; accounts can't.
+
+**Putting it online:** passkeys only work over HTTPS (or `localhost`). Serve the dashboard behind HTTPS and pass its public address:
+
+```bash
+npm run tracker -- dashboard --origin https://dash.morcoin.com --host 127.0.0.1 --port 4000
+```
+
+Then point an HTTPS reverse proxy (Caddy, nginx, a cloud load balancer) at port 4000. Passkeys are tied to that domain, so pick it before inviting people.
 
 ## Setup
 
@@ -103,6 +150,10 @@ Example `watch` output:
 ```bash
 npm test          # runs against a simulated chain, no network needed
 npm run typecheck
+
+# Real passkey sign-in in Chromium with a simulated authenticator (needs Playwright installed):
+npm run tracker -- dashboard --demo --port 4123 > demo.log &
+node test/e2e/passkeys.e2e.cjs demo.log
 ```
 
 ## Not yet included
@@ -110,6 +161,6 @@ npm run typecheck
 - **Live USD prices.** Amounts are recorded in exact USDC. A depeg check (recording the USDC/USD price at each transfer) and the USD value of gas fees are next.
 - **Multisig gas fees.** With a Safe multisig, gas is paid by whichever signer executes the transaction. Add signer addresses as wallets, or a future "fee payers" list, to record those fees.
 - **Alerts** beyond the terminal (email or Slack).
-- **Dashboard login** and hosting, so owners can open it from anywhere.
+- **Hosting** the dashboard on a domain with HTTPS, and inviting people from the dashboard instead of the command line.
 - **Hours approvals.** The dashboard shows wages once paid. Linking each payment to the approved shift it pays for comes with the approvals system.
 - **Exchange accounts** (Coinbase and others), whose internal movements don't appear on-chain.

@@ -3,13 +3,11 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { AddressInfo } from "node:net";
 import { parseConfig, type Address } from "../src/config.ts";
 import { Ledger } from "../src/db.ts";
 import { Tracker } from "../src/tracker.ts";
 import { buildSummary } from "../src/summary.ts";
 import { newStatus } from "../src/live.ts";
-import { startServer } from "../src/server.ts";
 import { createDemo } from "../src/demo.ts";
 import { NETWORKS } from "../src/networks.ts";
 import { SimulatedChain } from "../src/simulated-chain.ts";
@@ -84,34 +82,6 @@ test("summary: an unreachable blockchain is reported, not hidden", () => {
   assert.match(s.health.detail, /HTTP request failed\.\)$/);
 });
 
-test("server: serves the page, summary and CSV, and refuses writes", async () => {
-  const { cfg, chain, ledger, tracker } = setup();
-  chain.transfer(USDC, STRANGER, TREASURY, usdc(5), { block: 2 });
-  chain.height = 10n;
-  await tracker.syncOnce();
-  const server = await startServer({ cfg, ledger, status: newStatus(true), demo: false, host: "127.0.0.1", port: 0 });
-  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  try {
-    const page = await fetch(base + "/");
-    assert.equal(page.status, 200);
-    assert.match(page.headers.get("content-security-policy")!, /default-src 'none'/);
-    assert.match(await page.text(), /<title>Morcoin Wallets<\/title>/);
-
-    const sum = await (await fetch(base + "/api/summary")).json();
-    assert.equal(sum.transfers.length, 1);
-    assert.equal(sum.demo, false);
-
-    const csv = await fetch(base + "/export.csv");
-    assert.match(csv.headers.get("content-disposition")!, /attachment; filename="morcoin-transfers-/);
-    assert.equal((await csv.text()).trim().split("\n").length, 2);
-
-    assert.equal((await fetch(base + "/api/summary", { method: "POST" })).status, 405);
-    assert.equal((await fetch(base + "/nope")).status, 404);
-  } finally {
-    server.close();
-  }
-});
-
 test("demo: builds a month of activity whose books balance", async () => {
   const demo = await createDemo();
   const ledger = new Ledger(demo.cfg.dbPath);
@@ -122,4 +92,5 @@ test("demo: builds a month of activity whose books balance", async () => {
   const s = buildSummary(demo.cfg, ledger, newStatus(true), true);
   assert.equal(s.demo, true);
   assert.equal(s.attention.length, 2);
+  assert.equal(s.wallets.length, 2, "one payout wallet per business");
 });

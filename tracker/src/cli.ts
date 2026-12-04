@@ -9,6 +9,7 @@ import { describe, rows, toCsv, toRow } from "./report.ts";
 import { newStatus, runLive } from "./live.ts";
 import { startServer } from "./server.ts";
 import { createDemo } from "./demo.ts";
+import { Accounts, INVITE_HOURS, ROLES, type Role } from "./accounts.ts";
 
 const HELP = `Morcoin USDC tracker (read-only)
 
@@ -20,9 +21,18 @@ Commands:
   list [--limit n] Show recorded transfers, newest first
   export [--out f] Write all transfers to CSV (default: transfers.csv)
   balances         Ledger balance vs on-chain balance for each wallet
-  dashboard        Live web dashboard for managers and owners (also keeps syncing)
-    --demo         Use simulated demo data instead of a real chain
+  dashboard        Live web dashboard with sign-in (also keeps syncing)
+    --demo         Use simulated demo data and demo accounts
     --port n       Port to serve on (default 4000)
+    --origin url   Public address people open (default http://localhost:<port>)
+
+Accounts (Morcoin staff only; run on the server):
+  accounts list
+  accounts add-business --name "Bean There Coffee" --wallet 0x…
+  accounts add-person --email a@b.com --name "Maya Johnson" --role worker|manager|admin
+                      [--business "Bean There Coffee"] [--wallet 0x…]   (prints an invite link)
+  accounts invite --email a@b.com     New invite link, e.g. to add a passkey on a new phone
+  accounts disable --email a@b.com    Blocks sign-in immediately
 
 Options:
   --config path    Address book and settings (default: config/wallets.json)
@@ -38,6 +48,12 @@ const { positionals, values } = parseArgs({
     demo: { type: "boolean", default: false },
     port: { type: "string", default: "4000" },
     host: { type: "string", default: "127.0.0.1" },
+    origin: { type: "string" },
+    email: { type: "string" },
+    name: { type: "string" },
+    role: { type: "string" },
+    business: { type: "string" },
+    wallet: { type: "string" },
   },
 });
 
@@ -47,6 +63,8 @@ if (!cmd || values.help) { console.log(HELP); process.exit(0); }
 const demo = cmd === "dashboard" && values.demo ? await createDemo() : null;
 const cfg = demo ? demo.cfg : loadConfig(values.config!);
 const ledger = new Ledger(cfg.dbPath);
+const origin = values.origin ?? `http://localhost:${values.port}`;
+const inviteLink = (token: string) => `${origin.replace(/\/$/, "")}/invite#${token}`;
 
 function printNew(cfg: Config, fresh: StoredTransfer[]) {
   const book = new AddressBook(cfg);
@@ -84,12 +102,23 @@ async function main() {
     case "dashboard": {
       const chain = demo ? demo.chain : viemReader(cfg.network, cfg.rpcUrl);
       const tracker = new Tracker(cfg, chain, ledger);
+      const accounts = new Accounts(cfg.accountsDbPath);
       const status = newStatus(true);
       const port = Number(values.port);
-      await startServer({ cfg, ledger, status, demo: !!demo, host: values.host!, port });
-      console.log(`Dashboard${demo ? " (DEMO DATA)" : ""}: http://${values.host === "0.0.0.0" ? "localhost" : values.host}:${port}`);
-      if (values.host !== "127.0.0.1" && values.host !== "localhost") {
-        console.log("!! The dashboard has no login. Anyone who can reach this address can see wallet activity.");
+      if (!origin.startsWith("https://") && !/^http:\/\/localhost(:\d+)?\/?$/.test(origin)) {
+        throw new Error(`--origin must be https:// (passkeys require it), or http://localhost for local use. Got ${origin}`);
+      }
+      await startServer({ cfg, ledger, accounts, status, demo: !!demo, host: values.host!, port, origin });
+      console.log(`Dashboard${demo ? " (DEMO DATA)" : ""}: ${origin}`);
+      if (demo) {
+        console.log("\nDemo sign-in links (each works once; open in a private window to try another person):");
+        for (const i of demo.setupAccounts(accounts)) console.log(`  ${i.label}:\n    ${inviteLink(i.token)}`);
+        console.log("");
+      } else {
+        if (accounts.users().length === 0) {
+          console.log("No accounts yet. Create the first Morcoin admin:\n  npm run tracker -- accounts add-person --role admin --email you@morcoin.com --name \"Your Name\"");
+        }
+        warnUntrackedPayoutWallets(accounts);
       }
       if (demo) setInterval(() => void demo.tick(), 2000);
       await runLive(tracker, status, cfg.pollSeconds, (r) => {
@@ -121,9 +150,80 @@ async function main() {
       }
       return;
     }
+    case "accounts": {
+      const accounts = new Accounts(cfg.accountsDbPath);
+      try { accountsCommand(accounts, positionals[1]); } finally { accounts.close(); }
+      return;
+    }
     default:
       console.error(`Unknown command "${cmd}".\n\n${HELP}`);
       process.exitCode = 1;
+  }
+}
+
+/** A business's payout wallet must be in the tracker config, or its activity is never recorded. */
+function warnUntrackedPayoutWallets(accounts: Accounts) {
+  const tracked = new Set(cfg.wallets.map((w) => w.address.toLowerCase()));
+  for (const b of accounts.businesses()) {
+    if (!tracked.has(b.payoutWallet.toLowerCase())) {
+      console.log(`!! ${b.name}'s payout wallet ${b.payoutWallet} isn't in ${values.config}. Add it under "wallets" so its activity is tracked.`);
+    }
+  }
+}
+
+function need(v: string | undefined, flag: string): string {
+  if (!v) throw new Error(`missing --${flag}`);
+  return v;
+}
+
+function accountsCommand(accounts: Accounts, sub: string | undefined) {
+  const printInvite = (email: string, token: string) =>
+    console.log(`Invite for ${email} (works once, expires in ${INVITE_HOURS} hours). Send it privately:\n  ${inviteLink(token)}`);
+  switch (sub) {
+    case "list": {
+      const biz = new Map(accounts.businesses().map((b) => [b.id, b]));
+      for (const b of biz.values()) console.log(`Business  ${b.name.padEnd(28)} payout wallet ${b.payoutWallet}`);
+      for (const u of accounts.users()) {
+        const where = u.businessId ? biz.get(u.businessId)?.name : "Morcoin";
+        const keys = accounts.passkeysOf(u.id).length;
+        console.log(`${u.role.padEnd(8)}  ${u.name.padEnd(20)} ${u.email.padEnd(28)} ${String(where).padEnd(20)} ${keys ? `${keys} passkey(s)` : "not set up"}${u.disabled ? "  DISABLED" : ""}${u.wallet ? `  pays to ${u.wallet}` : ""}`);
+      }
+      return;
+    }
+    case "add-business": {
+      const b = accounts.addBusiness(need(values.name, "name"), need(values.wallet, "wallet"));
+      console.log(`Added ${b.name}.`);
+      warnUntrackedPayoutWallets(accounts);
+      return;
+    }
+    case "add-person": {
+      const role = need(values.role, "role") as Role;
+      if (!ROLES.includes(role)) throw new Error(`--role must be one of ${ROLES.join(", ")}`);
+      let businessId: string | null = null;
+      if (role !== "admin") {
+        const b = accounts.findBusiness(need(values.business, "business"));
+        if (!b) throw new Error(`no business matches "${values.business}". See: accounts list`);
+        businessId = b.id;
+      }
+      const u = accounts.addUser({ email: need(values.email, "email"), name: need(values.name, "name"), role, businessId, wallet: values.wallet ?? null });
+      printInvite(u.email, accounts.createInvite(u.id));
+      return;
+    }
+    case "invite": {
+      const u = accounts.userByEmail(need(values.email, "email"));
+      if (!u) throw new Error(`no account for ${values.email}`);
+      printInvite(u.email, accounts.createInvite(u.id));
+      return;
+    }
+    case "disable": {
+      const u = accounts.userByEmail(need(values.email, "email"));
+      if (!u) throw new Error(`no account for ${values.email}`);
+      accounts.disableUser(u.id);
+      console.log(`${u.email} can no longer sign in. Their sessions and open invites were cancelled.`);
+      return;
+    }
+    default:
+      throw new Error(`Unknown accounts command "${sub ?? ""}". Use list, add-business, add-person, invite or disable.`);
   }
 }
 

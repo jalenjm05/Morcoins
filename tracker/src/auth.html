@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morcoin Sign-in</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --border: rgba(11, 11, 11, 0.10); --accent: #2370cd; --accent-ink: #ffffff;
+  --critical-ink: #b42324; --critical-wash: rgba(220, 60, 61, 0.08); --good-ink: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --border: rgba(255, 255, 255, 0.10); --accent: #519ced; --accent-ink: #0b0b0b;
+    --critical-ink: #eb6263; --critical-wash: rgba(220, 60, 61, 0.16); --good-ink: #53c556;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+  --border: rgba(255, 255, 255, 0.10); --accent: #519ced; --accent-ink: #0b0b0b;
+  --critical-ink: #eb6263; --critical-wash: rgba(220, 60, 61, 0.16); --good-ink: #53c556;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 16px; }
+.card { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 28px 24px; }
+h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.brand { font-weight: 650; color: var(--ink-2); font-size: 14px; margin-bottom: 20px; }
+p { margin: 8px 0; color: var(--ink-2); }
+button { width: 100%; margin-top: 20px; padding: 12px 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: progress; }
+.error { display: none; margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: var(--critical-wash); color: var(--critical-ink); font-size: 14px; }
+.who { margin: 16px 0 0; padding: 12px; border-radius: 10px; border: 1px solid var(--border); font-size: 14px; }
+.who strong { display: block; color: var(--ink); font-size: 15px; }
+.fine { font-size: 13px; margin-top: 20px; }
+</style>
+<script src="/assets/webauthn.js"></script>
+</head>
+<body>
+<main class="card">
+  <div class="brand">Morcoin</div>
+  <section id="login" hidden>
+    <h1>Sign in</h1>
+    <p>Use the passkey on this device: Face ID, fingerprint or your device PIN.</p>
+    <button id="loginBtn">Sign in with passkey</button>
+    <p class="fine">New here? Open the invite link Morcoin or your employer sent you to set up your passkey.</p>
+  </section>
+  <section id="invite" hidden>
+    <h1>Set up your sign-in</h1>
+    <p id="inviteIntro">Checking your invite…</p>
+    <div class="who" id="who" hidden></div>
+    <button id="registerBtn" hidden>Create passkey</button>
+    <p class="fine" id="inviteFine" hidden>A passkey replaces passwords. It stays on your device and can't be phished or guessed. This link works once.</p>
+  </section>
+  <div class="error" id="error" role="alert"></div>
+</main>
+<script>
+"use strict";
+const { startRegistration, startAuthentication, browserSupportsWebAuthn } = SimpleWebAuthnBrowser;
+const $ = (id) => document.getElementById(id);
+
+function showError(msg) { const e = $("error"); e.textContent = msg; e.style.display = "block"; }
+function clearError() { $("error").style.display = "none"; }
+
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  return data;
+}
+
+function friendly(e) {
+  if (e && e.name === "NotAllowedError") return "Cancelled, or the passkey prompt timed out. Try again when you're ready.";
+  if (e && e.name === "InvalidStateError") return "This device already has a passkey for your account. Use Sign in instead.";
+  return (e && e.message) || "Something went wrong. Please try again.";
+}
+
+async function busy(btn, label, fn) {
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = label; clearError();
+  try { await fn(); } catch (e) { showError(friendly(e)); btn.disabled = false; btn.textContent = old; }
+}
+
+if (!browserSupportsWebAuthn()) {
+  showError("This browser doesn't support passkeys. Please update it, or use a recent version of Chrome, Safari, Edge or Firefox.");
+}
+
+if (location.pathname === "/invite") {
+  $("invite").hidden = false;
+  // The token is in the #fragment so it never reaches server logs or other sites.
+  const token = location.hash.slice(1);
+  history.replaceState(null, "", "/invite");
+  const roleText = { worker: "See your pay as it arrives", manager: "Manage your business's payouts", admin: "Morcoin staff access" };
+  (async () => {
+    try {
+      if (!token) throw new Error("This page needs the full invite link. Open the link from your message again.");
+      const who = await post("/auth/invite", { token });
+      $("inviteIntro").textContent = "Create a passkey to finish setting up your account.";
+      const box = $("who");
+      box.replaceChildren();
+      const strong = document.createElement("strong"); strong.textContent = who.name;
+      box.append(strong, document.createTextNode(`${who.email}${who.businessName ? " · " + who.businessName : ""}`), document.createElement("br"), document.createTextNode(roleText[who.role] || ""));
+      box.hidden = false; $("registerBtn").hidden = false; $("inviteFine").hidden = false;
+      $("registerBtn").onclick = () => busy($("registerBtn"), "Waiting for your device…", async () => {
+        const { flowId, options } = await post("/auth/register/options", { token });
+        const response = await startRegistration({ optionsJSON: options });
+        await post("/auth/register/verify", { flowId, response });
+        location.replace("/");
+      });
+    } catch (e) {
+      $("inviteIntro").textContent = "";
+      showError(friendly(e));
+    }
+  })();
+} else {
+  $("login").hidden = false;
+  $("loginBtn").onclick = () => busy($("loginBtn"), "Waiting for your device…", async () => {
+    const { flowId, options } = await post("/auth/login/options");
+    const response = await startAuthentication({ optionsJSON: options });
+    await post("/auth/login/verify", { flowId, response });
+    location.replace("/");
+  });
+}
+</script>
+</body>
+</html>

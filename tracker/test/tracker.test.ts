@@ -199,13 +199,44 @@ test("a failed sync leaves the ledger unchanged and the next one recovers", asyn
   assert.equal(ledger.transfers().length, 1);
 });
 
-test("refuses a ledger built for different wallets", async () => {
+test("refuses to drop a wallet from an existing ledger", async () => {
   const a = setup();
   a.ledger.close();
   assert.throws(
     () => setup({ wallets: [{ name: "Treasury", address: TREASURY }] }, a.cfg.dbPath),
-    /different wallets/,
+    /no longer in the config/,
   );
+});
+
+test("a newly added wallet gets its full history back-filled", async () => {
+  const NEW = "0x6666666666666666666666666666666666666666" as Address;
+  const a = setup();
+  a.chain.fund(USDC, CUSTOMER, usdc(1_000));
+  a.chain.transfer(USDC, CUSTOMER, NEW, usdc(300), { block: 120 });          // only the new wallet
+  a.chain.transfer(USDC, TREASURY, NEW, usdc(50), { block: 130 });           // between old and new
+  a.chain.transfer(USDC, NEW, JANE, usdc(40), { block: 140, payer: NEW, feeWei: 7n });
+  a.chain.height = 200n;
+  await a.tracker.syncOnce();
+  assert.equal(a.ledger.transfers().length, 1);
+  a.ledger.close();
+
+  // Onboard the new wallet: same ledger file, config now includes it.
+  const wallets = [
+    { name: "Treasury", kind: "treasury", address: TREASURY },
+    { name: "Payroll", kind: "payroll", address: PAYROLL },
+    { name: "New Biz", kind: "payout", address: NEW },
+  ];
+  const b = setup({ wallets }, a.cfg.dbPath);
+  b.chain.logs = a.chain.logs; b.chain.initial = a.chain.initial; b.chain.fees = a.chain.fees; b.chain.height = 200n;
+  const r = await b.tracker.syncOnce();
+  assert.equal(b.ledger.transfers().length, 3, "old + two back-filled, no duplicate of the shared one");
+  assert.ok(r.reconciliations.every((x) => x.ok));
+  assert.equal(b.ledger.computedBalance(NEW, 195n), usdc(310));
+  assert.ok(b.ledger.hasFee(b.ledger.transfers().find((t) => t.from === NEW)!.txHash));
+  b.ledger.close();
+  // Next start: nothing left to back-fill and the config is accepted.
+  const c = setup({ wallets }, a.cfg.dbPath);
+  assert.equal(c.ledger.getMeta("wallets")!.split(",").length, 3);
 });
 
 test("renaming a contact relabels past transfers", async () => {

@@ -21,6 +21,8 @@ export interface Config {
   maxBlockRange: bigint;
   pollSeconds: number;
   dbPath: string;
+  /** Accounts database (businesses, people, passkeys). Not rebuildable: back it up. */
+  accountsDbPath: string;
   /** Wallets the business controls. */
   wallets: Entry[];
   /** Known outside parties: employees, vendors, customers, exchanges. */
@@ -63,6 +65,7 @@ export function parseConfig(raw: any, env: NodeJS.ProcessEnv = process.env): Con
     maxBlockRange: BigInt(raw.maxBlockRange ?? 2000),
     pollSeconds: Number(raw.pollSeconds ?? 10),
     dbPath: raw.dbPath ?? `morcoin-${network.name}.db`,
+    accountsDbPath: raw.accountsDbPath ?? "morcoin-accounts.db",
     wallets,
     contacts,
   };

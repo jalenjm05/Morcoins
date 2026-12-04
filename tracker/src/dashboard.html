@@ -69,6 +69,7 @@
 }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { -webkit-text-size-adjust: 100%; }
 body {
   margin: 0;
@@ -93,6 +94,9 @@ header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; pa
 .dot.critical { background: var(--critical); }
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; text-decoration: none; color: var(--ink); font-size: 14px; white-space: nowrap; }
 .btn:hover { background: var(--hover); }
+.user { gap: 8px; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; }
+.link:hover { text-decoration: underline; }
 
 /* Health banner */
 .health { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--border); }
@@ -199,11 +203,12 @@ footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: cen
 <body>
 <div class="wrap" id="app">
   <header>
-    <div class="brand"><h1>Morcoin</h1><span>Wallet activity</span></div>
+    <div class="brand"><h1>Morcoin</h1><span id="subtitle">Wallet activity</span></div>
     <span class="badge demo" id="demoBadge" hidden>Demo data: not real money</span>
     <span class="badge" id="netBadge"></span>
     <span class="badge" id="livePill"><span class="dot"></span><span>Connecting…</span></span>
-    <a class="btn" href="/export.csv" download>Download CSV</a>
+    <a class="btn" id="csvLink" href="/export.csv" download>Download CSV</a>
+    <span class="badge user" id="whoBadge" hidden><span id="whoName"></span><button class="link" id="signOut">Sign out</button></span>
   </header>
 
   <div class="health" id="health" role="status" aria-live="polite"></div>
@@ -229,7 +234,7 @@ footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: cen
         <p class="sub" id="chartSub"></p>
       </div>
       <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap">
-        <div class="legend"><span><i class="swatch" style="background:var(--series-in)"></i>Money in</span><span><i class="swatch" style="background:var(--series-out)"></i>Money out</span></div>
+        <div class="legend" id="legend"><span><i class="swatch" style="background:var(--series-in)"></i>Money in</span><span><i class="swatch" style="background:var(--series-out)"></i>Money out</span></div>
         <button class="btn" id="tableToggle" aria-pressed="false">Show as table</button>
       </div>
     </div>
@@ -237,7 +242,7 @@ footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: cen
     <div class="scroll" id="chartTable" hidden></div>
   </section>
 
-  <div class="grid two">
+  <div class="grid two" id="bizOnly">
     <section class="card" aria-labelledby="walletsTitle">
       <h2 id="walletsTitle">Our wallets</h2>
       <p class="sub">Balances right now. Each is checked against the blockchain after every update.</p>
@@ -250,7 +255,7 @@ footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: cen
     </section>
   </div>
 
-  <section class="card" style="margin-top:16px" aria-labelledby="payTitle">
+  <section class="card" style="margin-top:16px" aria-labelledby="payTitle" id="paySection">
     <h2 id="payTitle">Employee pay</h2>
     <p class="sub" id="paySub"></p>
     <div class="scroll" id="pay"></div>
@@ -274,7 +279,7 @@ footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: cen
     <div class="more"><button class="btn" id="moreBtn" hidden>Show more</button></div>
   </section>
 
-  <details class="card how">
+  <details class="card how" id="howItWorks">
     <summary>How this works</summary>
     <ol>
       <li><strong>Our money lives in wallets on the Base blockchain.</strong> A blockchain is a public record of payments that nobody can quietly edit. We hold USDC, a digital dollar where 1 USDC is meant to equal $1.</li>
@@ -398,9 +403,28 @@ function inRange(r) { const s = rangeStart(); return !s || Date.parse(r.time) >=
 function scoped() { return state.data.transfers.filter((r) => inRange(r) && involvesWallet(r)); }
 
 // ---- Rendering ----
+function isWorker() { return !!(state.data && state.data.viewer && state.data.viewer.scope === "worker"); }
+
+function renderChrome() {
+  const v = state.data.viewer, worker = isWorker();
+  replace("subtitle", !v ? "Wallet activity" : worker ? `My pay · ${v.businessName}` : v.scope === "business" ? `${v.businessName} · Payouts` : "All businesses");
+  const who = document.getElementById("whoBadge");
+  who.hidden = !v; if (v) document.getElementById("whoName").textContent = v.name;
+  for (const id of ["bizOnly", "paySection", "howItWorks"]) document.getElementById(id).hidden = worker;
+  document.getElementById("walletFilter").hidden = worker || state.data.wallets.length <= 1;
+  document.getElementById("legend").hidden = worker; // one series: the title names it
+  document.getElementById("csvLink").textContent = worker ? "Download my pay" : "Download CSV";
+  document.querySelector("#kind [data-kind=internal]").hidden = worker || state.data.wallets.length <= 1;
+  document.querySelector("#kind [data-kind=flagged]").hidden = worker;
+  document.querySelector("#kind [data-kind=incoming]").textContent = worker ? "Received" : "Money in";
+  document.querySelector("#kind [data-kind=outgoing]").textContent = worker ? "Sent" : "Money out";
+  document.getElementById("chartTitle").textContent = worker ? "Pay received" : "Money in and out";
+}
+
 function render() {
   const d = state.data;
   if (!d) return;
+  renderChrome();
   document.getElementById("app").classList.remove("stale");
   document.getElementById("demoBadge").hidden = !d.demo;
   replace("netBadge", d.network.isTestnet ? "Base test network" : "Base");
@@ -438,7 +462,24 @@ function tile(label, value, note) {
   return el("div", { class: "card tile" }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), el("div", { class: "note", text: note }));
 }
 
+function renderWorkerTiles() {
+  const rs = scoped(), period = RANGE_TEXT[state.range], today = startOfDay(new Date()).getTime();
+  let total = 0n, count = 0, todayTotal = 0n, last = null;
+  for (const r of state.data.transfers) {
+    if (r.direction !== "incoming") continue;
+    if (Date.parse(r.time) >= today) todayTotal += BigInt(r.amountRaw);
+    if (!last || Date.parse(r.time) > Date.parse(last.time)) last = r;
+  }
+  for (const r of rs) if (r.direction === "incoming") { total += BigInt(r.amountRaw); count++; }
+  replace("tiles",
+    tile("Received today", usd(todayTotal), "Sent straight to your wallet"),
+    tile("Received", usd(total), `${count} payment${count === 1 ? "" : "s"} ${period}`),
+    tile("Last payment", last ? usd(last.amountRaw) : "—", last ? when(last.time) : "No payments yet"),
+    tile("Paid in", "USDC", "A digital dollar: 1 USDC ≈ $1"));
+}
+
 function renderTiles() {
+  if (isWorker()) return renderWorkerTiles();
   const d = state.data, rs = scoped(), period = RANGE_TEXT[state.range];
   const balance = state.wallet ? (d.wallets.find((w) => w.name === state.wallet) || { balanceRaw: "0" }).balanceRaw : d.totalBalanceRaw;
   let toStaff = 0n, payments = 0, people = new Set(), received = 0n, receivedCount = 0;
@@ -449,7 +490,7 @@ function renderTiles() {
   }
   const crit = d.attention.filter((a) => a.severity === "critical").length;
   replace("tiles",
-    tile(state.wallet ? `${state.wallet} balance` : "Money in our wallets", usd(balance), "Right now, in USDC (1 USDC ≈ $1)"),
+    tile(state.wallet ? `${state.wallet} balance` : d.wallets.length === 1 ? "Money in our payout wallet" : "Money in our wallets", usd(balance), "Right now, in USDC (1 USDC ≈ $1)"),
     tile("Paid to employees", usd(toStaff), `${payments} payment${payments === 1 ? "" : "s"} to ${people.size} ${people.size === 1 ? "person" : "people"} ${period}`),
     tile(state.wallet ? `Received by ${state.wallet}` : "Money received", usd(received), `${receivedCount} payment${receivedCount === 1 ? "" : "s"} ${period}`),
     tile("Needs attention", String(d.attention.length), d.attention.length === 0 ? "Nothing unusual found" : crit ? `${crit} serious, see below` : "Worth a look, see below"));
@@ -500,7 +541,10 @@ function renderChart(force) {
   if (key === chartKey && !force) return;
   chartKey = key;
   const { list, hourly } = buckets();
-  replace("chartSub", `${hourly ? "Per hour" : "Per day"}, ${RANGE_TEXT[state.range]}. ${state.wallet ? `Includes transfers to and from our other wallets.` : "Transfers between our own wallets aren't counted."}`);
+  const worker = isWorker();
+  replace("chartSub", worker
+    ? `${hourly ? "Per hour" : "Per day"}, ${RANGE_TEXT[state.range]}.`
+    : `${hourly ? "Per hour" : "Per day"}, ${RANGE_TEXT[state.range]}.${state.data.wallets.length <= 1 ? "" : state.wallet ? " Includes transfers to and from our other wallets." : " Transfers between our own wallets aren't counted."}`);
   document.getElementById("chart").hidden = state.table;
   document.getElementById("chartTable").hidden = !state.table;
   document.getElementById("tableToggle").textContent = state.table ? "Show as chart" : "Show as table";
@@ -508,8 +552,8 @@ function renderChart(force) {
 
   // Table view (always available; the chart's accessible alternative).
   replace("chartTable", el("table", {},
-    el("thead", {}, el("tr", {}, el("th", { text: hourly ? "Hour" : "Day" }), el("th", { class: "num", text: "Money in" }), el("th", { class: "num", text: "Money out" }))),
-    el("tbody", {}, [...list].reverse().map((b) => el("tr", {}, el("td", { text: bucketLabel(b, hourly, true) }), el("td", { class: "num", text: usd(b.in) }), el("td", { class: "num", text: usd(b.out) }))))));
+    el("thead", {}, el("tr", {}, el("th", { text: hourly ? "Hour" : "Day" }), el("th", { class: "num", text: worker ? "Pay received" : "Money in" }), worker ? null : el("th", { class: "num", text: "Money out" }))),
+    el("tbody", {}, [...list].reverse().map((b) => el("tr", {}, el("td", { text: bucketLabel(b, hourly, true) }), el("td", { class: "num", text: usd(b.in) }), worker ? null : el("td", { class: "num", text: usd(b.out) }))))));
   if (state.table) return;
 
   const host = document.getElementById("chart");
@@ -549,7 +593,7 @@ function renderChart(force) {
   list.forEach((b, i) => {
     const cx = m.l + band * i + band / 2;
     const a = bar(cx - bw - 1, b.in, "var(--series-in)");
-    const o = bar(cx + 1, b.out, "var(--series-out)");
+    const o = worker ? null : bar(cx + 1, b.out, "var(--series-out)");
     if (a) s.append(a);
     if (o) s.append(o);
     if (i % labelEvery === 0) {
@@ -559,10 +603,10 @@ function renderChart(force) {
     }
     const hit = svg("rect", { class: "hit", x: m.l + band * i, y: m.t, width: band, height: ih, tabindex: 0, "aria-label": `${bucketLabel(b, hourly, true)}: in ${usd(b.in)}, out ${usd(b.out)}` });
     const show = () => {
-      tip.replaceChildren(
+      tip.replaceChildren(...[
         el("div", { class: "t", text: bucketLabel(b, hourly, true) }),
-        el("div", { class: "r" }, el("i", { class: "key", style: "background:var(--series-in)" }), el("b", { text: usd(b.in) }), el("span", { class: "muted", text: "in" })),
-        el("div", { class: "r" }, el("i", { class: "key", style: "background:var(--series-out)" }), el("b", { text: usd(b.out) }), el("span", { class: "muted", text: "out" })));
+        el("div", { class: "r" }, el("i", { class: "key", style: "background:var(--series-in)" }), el("b", { text: usd(b.in) }), el("span", { class: "muted", text: worker ? "received" : "in" })),
+        worker ? null : el("div", { class: "r" }, el("i", { class: "key", style: "background:var(--series-out)" }), el("b", { text: usd(b.out) }), el("span", { class: "muted", text: "out" }))].filter(Boolean));
       tip.hidden = false;
       const left = Math.min(Math.max(0, (cx / W) * host.clientWidth - tip.offsetWidth / 2), host.clientWidth - tip.offsetWidth);
       tip.style.left = left + "px";
@@ -631,6 +675,7 @@ function renderPay() {
 }
 
 function sentence(r) {
+  if (isWorker()) return r.direction === "incoming" ? `${r.counterparty} paid you` : `You sent ${r.counterparty}`;
   if (r.direction === "incoming") return `${r.counterparty === "UNKNOWN" ? "Unknown sender" : r.counterparty} paid ${r.wallet}`;
   if (r.direction === "outgoing") return `${r.wallet} paid ${r.counterparty === "UNKNOWN" ? "an unknown address" : r.counterparty}`;
   return `Moved from ${r.wallet} to ${r.counterparty}`;
@@ -651,7 +696,7 @@ function renderFeed() {
     if (look) tags.push(el("span", { class: "flag critical", text: "Possible scam" }));
     else if (flags.includes("unknown_counterparty")) tags.push(el("span", { class: "flag", text: "Not in address book" }));
     const meta = [when(r.time), "Confirmed"];
-    if (r.counterpartyKind) meta.push(r.counterpartyKind);
+    if (r.counterpartyKind && !isWorker()) meta.push(r.counterpartyKind);
     if (r.gasFeeEth) meta.push(`network fee ${eth(r.gasFeeEth)}`);
     return el("div", { class: "feed-item" },
       el("div", { class: "dir " + dir, "aria-hidden": "true", text: dir === "in" ? "↓" : dir === "out" ? "↑" : "⇄" }),
@@ -669,6 +714,7 @@ function renderFeed() {
 async function load() {
   try {
     const res = await fetch("/api/summary", { cache: "no-store" });
+    if (res.status === 401) { location.replace("/login"); return; }
     if (!res.ok) throw new Error("HTTP " + res.status);
     const data = await res.json();
     const prevWallets = state.data && state.data.wallets.map((w) => w.name).join();
@@ -703,6 +749,11 @@ document.getElementById("moreBtn").addEventListener("click", () => { state.shown
 document.getElementById("tableToggle").addEventListener("click", () => { state.table = !state.table; renderChart(); });
 let resizeTimer;
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => renderChart(true), 150); });
+
+document.getElementById("signOut").addEventListener("click", async () => {
+  try { await fetch("/auth/logout", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch {}
+  location.replace("/login");
+});
 
 load();
 setInterval(load, 5000);

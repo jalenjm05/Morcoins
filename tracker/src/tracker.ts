@@ -25,19 +25,37 @@ export class Tracker {
     this.checkLedgerMatchesConfig();
   }
 
+  /** Wallets added to the config since the ledger last caught up; their history is back-filled. */
+  private newWallets: Address[] = [];
+
   /**
-   * A ledger is tied to one network, token, start block and wallet set. If any
-   * of these changed, its history would be incomplete, so refuse instead of
-   * silently producing wrong books. The ledger can always be rebuilt from the
-   * chain by deleting the database file.
+   * A ledger is tied to one network, token and start block. If any of these
+   * changed, its history would be wrong, so refuse instead of silently
+   * producing wrong books. New wallets are fine: their history is back-filled
+   * (onboarding a business). Removing a wallet is refused, because its past
+   * activity would silently vanish from the books. The ledger can always be
+   * rebuilt from the chain by deleting the database file.
    */
   private checkLedgerMatchesConfig() {
     const want = {
       network: this.cfg.network.name,
       token: this.cfg.network.usdc,
       start_block: this.cfg.startBlock.toString(),
-      wallets: [...this.walletAddrs].sort().join(","),
     };
+    const known = this.ledger.getMeta("wallets");
+    if (known === undefined) {
+      this.ledger.setMeta("wallets", [...this.walletAddrs].sort().join(","));
+    } else {
+      const had = known.split(",").filter(Boolean);
+      const removed = had.filter((w) => !this.walletAddrs.includes(w as Address));
+      if (removed.length) {
+        throw new Error(
+          `ledger ${this.cfg.dbPath} tracks wallet(s) no longer in the config: ${removed.join(", ")}.\n` +
+          `Put them back, or delete the database file to rebuild it from the chain without them.`,
+        );
+      }
+      this.newWallets = this.walletAddrs.filter((w) => !had.includes(w));
+    }
     for (const [k, v] of Object.entries(want)) {
       const have = this.ledger.getMeta(k);
       if (have === undefined) this.ledger.setMeta(k, v);
@@ -63,6 +81,7 @@ export class Tracker {
   /** Scans every final block not yet processed. Safe to call repeatedly or after a crash. */
   async syncOnce(): Promise<SyncResult> {
     await this.ensureOpeningBalances();
+    await this.backfillNewWallets();
     const head = await this.chain.head();
     const safeHead = head - BigInt(this.cfg.confirmations);
     const last = this.ledger.checkpoint();
@@ -82,16 +101,35 @@ export class Tracker {
     return result;
   }
 
-  private async scanRange(start: bigint, end: bigint): Promise<StoredTransfer[]> {
+  /**
+   * Scans already-processed blocks for wallets added since the last run, so a
+   * newly onboarded wallet's books are complete. Safe to interrupt: the wallet
+   * list is only updated once the back-fill finishes, and re-scanning never
+   * creates duplicates.
+   */
+  private async backfillNewWallets() {
+    if (this.newWallets.length === 0) return;
+    const last = this.ledger.checkpoint();
+    if (last !== undefined) {
+      for (let start = this.cfg.startBlock; start <= last; start += this.cfg.maxBlockRange) {
+        const end = start + this.cfg.maxBlockRange - 1n < last ? start + this.cfg.maxBlockRange - 1n : last;
+        await this.scanRange(start, end, this.newWallets, false);
+      }
+    }
+    this.ledger.setMeta("wallets", [...this.walletAddrs].sort().join(","));
+    this.newWallets = [];
+  }
+
+  private async scanRange(start: bigint, end: bigint, wallets: Address[] = this.walletAddrs, advance = true): Promise<StoredTransfer[]> {
     const token = this.cfg.network.usdc;
-    const raw = await this.chain.transfers(token, start, end, this.walletAddrs);
+    const raw = await this.chain.transfers(token, start, end, wallets);
     const ours = new Set(this.walletAddrs.map((a) => a.toLowerCase()));
 
     const times = new Map<bigint, bigint>();
     const stored: StoredTransfer[] = [];
     for (const t of raw) {
       if (t.blockNumber < start || t.blockNumber > end) throw new Error(`RPC returned block ${t.blockNumber} outside ${start}-${end}`);
-      if (!ours.has(t.from.toLowerCase()) && !ours.has(t.to.toLowerCase())) throw new Error(`RPC returned unrelated transfer ${t.txHash}`);
+      if (!wallets.some((w) => w.toLowerCase() === t.from.toLowerCase() || w.toLowerCase() === t.to.toLowerCase())) throw new Error(`RPC returned unrelated transfer ${t.txHash}`);
       if (!times.has(t.blockNumber)) times.set(t.blockNumber, await this.chain.blockTime(t.blockNumber));
       stored.push({ ...t, from: normalize(t.from, this.walletAddrs), to: normalize(t.to, this.walletAddrs), blockTime: times.get(t.blockNumber)! });
     }
@@ -105,7 +143,7 @@ export class Tracker {
       if (ours.has(fee.payer.toLowerCase())) fees.set(t.txHash, { payer: normalize(fee.payer, this.walletAddrs), feeWei: fee.feeWei });
     }
 
-    return this.ledger.commitRange(end, stored, fees);
+    return this.ledger.commitRange(advance ? end : null, stored, fees);
   }
 
   /** Compares each wallet's ledger balance with its real on-chain balance. */

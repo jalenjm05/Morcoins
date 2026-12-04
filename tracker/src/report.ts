@@ -44,9 +44,9 @@ export function toRow(cfg: Config, book: AddressBook, t: StoredTransfer & { feeW
  * All ledger rows, newest first. A transaction's gas fee is shown on one row
  * only (its first transfer), so a batch payroll's fee is not counted per employee.
  */
-export function rows(cfg: Config, ledger: Ledger, limit?: number): Row[] {
+export function rows(cfg: Config, ledger: Ledger, limit?: number, allows: (t: StoredTransfer) => boolean = () => true): Row[] {
   const book = new AddressBook(cfg);
-  const all = ledger.transfers();
+  const all = ledger.transfers().filter(allows);
   const firstLog = new Map<string, number>();
   for (const t of all) firstLog.set(t.txHash, Math.min(firstLog.get(t.txHash) ?? Infinity, t.logIndex));
   const out = all.map((t) => toRow(cfg, book, t, firstLog.get(t.txHash) === t.logIndex));
