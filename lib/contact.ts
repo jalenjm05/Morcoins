@@ -33,6 +33,19 @@ function formatPhone(d: string, plus: boolean): string {
 
 export const LIMITS = { business: 120, messageMin: 10, messageMax: 5000 };
 
+/** Optional quick-pick topics on the contact form. `prompt` becomes the message placeholder. */
+export const TOPICS = [
+  { value: "same-day-pay", label: "Same-day pay for my team", prompt: "How many people are on your team, and how do you pay them today?" },
+  { value: "how-it-works", label: "How stablecoin pay works", prompt: "What would you like to know about how it works?" },
+  { value: "pricing", label: "Pricing", prompt: "Tell us roughly how many people you'd pay, and we'll talk pricing." },
+  { value: "partnership", label: "Partnership", prompt: "What kind of partnership do you have in mind?" },
+  { value: "other", label: "Something else", prompt: "What's on your mind?" },
+] as const;
+
+export function topicLabel(value: unknown): string | null {
+  return TOPICS.find((t) => t.value === value)?.label ?? null;
+}
+
 export function cleanText(s: unknown, max: number): string {
   return typeof s === "string" ? s.replace(/\r\n/g, "\n").trim().slice(0, max) : "";
 }

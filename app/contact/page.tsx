@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import ContactForm from "./ContactForm";
+import ManagerDemo from "./ManagerDemo";
 
 export const metadata: Metadata = {
   title: "Contact Morcoin: bring same-day pay to your team",
@@ -13,19 +14,17 @@ export default function ContactPage() {
         <div className="contact-copy">
           <p className="eyebrow fade-up">For businesses</p>
           <h1 className="fade-up d1">
-            Bring same-day pay <span className="accent">to your team.</span>
+            Bring same-day pay <span className="accent shimmer">to your team.</span>
           </h1>
           <p className="lede fade-up d2">
-            Tell us about your business and what you&apos;re looking for. We&apos;ll get back to you
-            to talk about offering Morcoin to your people.
+            Your managers approve hours like they already do. Your people get paid in stablecoins
+            that same day. Try it below, then tell us about your business.
           </p>
-          <ul className="contact-points fade-up d3">
-            <li>Pay runs off the hours your managers already approve</li>
-            <li>Workers get paid in stablecoins the same day</li>
-            <li>A benefit that helps you hire and keep people</li>
-          </ul>
+          <div className="fade-up d3">
+            <ManagerDemo />
+          </div>
         </div>
-        <div className="fade-up d2">
+        <div className="contact-form-col fade-up d2" id="form">
           <ContactForm />
         </div>
       </section>

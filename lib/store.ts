@@ -18,6 +18,7 @@ export type NewInquiry = {
   businessName: string;
   contact: string;
   contactKind: "email" | "phone";
+  topic: string | null;
   message: string;
 };
 
@@ -142,6 +143,7 @@ class PostgresStore implements Store {
           message        TEXT NOT NULL,
           created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
         )`;
+      await this.sql`ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS topic TEXT`;
     })().catch((e) => {
       this.ready = null; // retry on next request
       throw e;
@@ -197,8 +199,8 @@ class PostgresStore implements Store {
   async addInquiry(i: NewInquiry): Promise<void> {
     await this.init();
     await this.sql`
-      INSERT INTO inquiries (business_name, contact, contact_kind, message)
-      VALUES (${i.businessName}, ${i.contact}, ${i.contactKind}, ${i.message})`;
+      INSERT INTO inquiries (business_name, contact, contact_kind, topic, message)
+      VALUES (${i.businessName}, ${i.contact}, ${i.contactKind}, ${i.topic}, ${i.message})`;
   }
 }
 

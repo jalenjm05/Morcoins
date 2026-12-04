@@ -1,7 +1,7 @@
 // Sends contact-form inquiries to the team's inbox through Resend (https://resend.com).
 import type { Contact } from "./contact";
 
-export type InquiryEmail = { businessName: string; contact: Contact; message: string };
+export type InquiryEmail = { businessName: string; contact: Contact; topic: string | null; message: string };
 
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -30,11 +30,12 @@ export async function sendInquiryEmail(i: InquiryEmail): Promise<"sent" | "skipp
       to,
       subject: `New business inquiry: ${subjectName}`,
       ...(i.contact.kind === "email" ? { reply_to: i.contact.value } : {}),
-      text: `Business: ${i.businessName}\n${contactLabel}: ${i.contact.display}\n\n${i.message}\n`,
+      text: `Business: ${i.businessName}\n${contactLabel}: ${i.contact.display}\n${i.topic ? `Topic: ${i.topic}\n` : ""}\n${i.message}\n`,
       html: `<div style="font-family:system-ui,sans-serif;font-size:15px;line-height:1.5">
   <h2 style="margin:0 0 12px">New business inquiry</h2>
   <p style="margin:0"><strong>Business:</strong> ${esc(i.businessName)}</p>
-  <p style="margin:0 0 16px"><strong>${contactLabel}:</strong> ${contactHtml}</p>
+  <p style="margin:0${i.topic ? "" : " 0 16px"}"><strong>${contactLabel}:</strong> ${contactHtml}</p>
+  ${i.topic ? `<p style="margin:0 0 16px"><strong>Topic:</strong> ${esc(i.topic)}</p>` : ""}
   <div style="white-space:pre-wrap;padding:12px 14px;background:#f4f5f8;border-radius:8px">${esc(i.message)}</div>
   <p style="color:#888;font-size:12px;margin-top:16px">Sent from the contact form on the Morcoin website.</p>
 </div>`,
