@@ -14,6 +14,13 @@ export type WaitlistResult =
   | { status: "joined"; companyName: string; companySlug: string; position: number; companyTotal: number }
   | { status: "duplicate" };
 
+export type NewInquiry = {
+  businessName: string;
+  contact: string;
+  contactKind: "email" | "phone";
+  message: string;
+};
+
 export type CompanySummary = { companyName: string; companySlug: string; total: number };
 
 export type Stats = {
@@ -26,6 +33,7 @@ interface Store {
   addSignup(s: NewSignup): Promise<WaitlistResult>;
   getCompany(slug: string): Promise<CompanySummary | null>;
   getStats(): Promise<Stats>;
+  addInquiry(i: NewInquiry): Promise<void>;
 }
 
 type Row = NewSignup & { id: number; createdAt: string };
@@ -49,6 +57,7 @@ function buildStats(rows: Row[]): Stats {
 
 class FileStore implements Store {
   private file = path.join(process.cwd(), ".data", "signups.json");
+  private inquiryFile = path.join(process.cwd(), ".data", "inquiries.json");
   private queue: Promise<unknown> = Promise.resolve();
 
   private async read(): Promise<Row[]> {
@@ -93,6 +102,18 @@ class FileStore implements Store {
   async getStats(): Promise<Stats> {
     return buildStats(await this.read());
   }
+
+  addInquiry(i: NewInquiry): Promise<void> {
+    return this.locked(async () => {
+      let rows: unknown[] = [];
+      try {
+        rows = JSON.parse(await fs.readFile(this.inquiryFile, "utf8"));
+      } catch {}
+      rows.push({ ...i, id: rows.length + 1, createdAt: new Date().toISOString() });
+      await fs.mkdir(path.dirname(this.inquiryFile), { recursive: true });
+      await fs.writeFile(this.inquiryFile, JSON.stringify(rows, null, 2));
+    });
+  }
 }
 
 // ---------- Postgres (production) ----------
@@ -112,6 +133,15 @@ class PostgresStore implements Store {
           created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
         )`;
       await this.sql`CREATE INDEX IF NOT EXISTS signups_company_slug_idx ON signups (company_slug, id)`;
+      await this.sql`
+        CREATE TABLE IF NOT EXISTS inquiries (
+          id             BIGSERIAL PRIMARY KEY,
+          business_name  TEXT NOT NULL,
+          contact        TEXT NOT NULL,
+          contact_kind   TEXT NOT NULL,
+          message        TEXT NOT NULL,
+          created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
+        )`;
     })().catch((e) => {
       this.ready = null; // retry on next request
       throw e;
@@ -162,6 +192,13 @@ class PostgresStore implements Store {
         createdAt: "",
       })),
     );
+  }
+
+  async addInquiry(i: NewInquiry): Promise<void> {
+    await this.init();
+    await this.sql`
+      INSERT INTO inquiries (business_name, contact, contact_kind, message)
+      VALUES (${i.businessName}, ${i.contact}, ${i.contactKind}, ${i.message})`;
   }
 }
 

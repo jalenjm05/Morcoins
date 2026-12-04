@@ -51,6 +51,11 @@ export default function AudienceToggle() {
           </div>
         ))}
       </div>
+      {who === "business" && (
+        <a className="button ghost talk" href="/contact" key="talk">
+          Talk to our team <span aria-hidden>→</span>
+        </a>
+      )}
     </div>
   );
 }

@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { companySlug, cleanCompanyName } from "@/lib/company";
+import { EMAIL_RE } from "@/lib/contact";
 import { getStore } from "@/lib/store";
-
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export async function POST(req: Request) {
   let body: Record<string, unknown>;
