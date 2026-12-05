@@ -75,7 +75,8 @@ const earningJson = (e: Earning) => ({
 
 const m = (v: bigint | null) => (v === null ? null : formatUsd(v));
 export const paycheckJson = (p: Paycheck) => ({
-  period: p.period, state: p.state, shifts: p.shifts, approvedGross: m(p.approvedGross), shiftsWithoutGross: p.shiftsWithoutGross,
+  period: p.period, state: p.state, shifts: p.shifts,
+  days: p.days.map((d) => ({ date: d.date, hours: d.hours === null ? null : formatHours(d.hours), gross: m(d.gross), takeHome: m(d.takeHome) })), approvedGross: m(p.approvedGross), shiftsWithoutGross: p.shiftsWithoutGross,
   estimate: { ...p.estimate, fixedDeductions: m(p.estimate.fixedDeductions), takeHome: m(p.estimate.takeHome), pullable: m(p.estimate.pullable) },
   pulled: m(p.pulled), available: m(p.available),
   confirmed: p.confirmed && { ...p.confirmed, gross: m(p.confirmed.gross), taxes: m(p.confirmed.taxes), deductions: m(p.confirmed.deductions), net: m(p.confirmed.net), leftOnPayday: m(p.confirmed.leftOnPayday), shortfall: m(p.confirmed.shortfall) },
@@ -143,6 +144,29 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     if (recent.length > 120) throw new HttpError(429, "Too many requests. Max 120 per minute.");
     if (!String(req.headers["content-type"]).startsWith("application/json")) throw new HttpError(415, "Expected JSON.");
     const body = await readJson(req, MAX_API_BODY);
+    if (path === "/api/v1/worker-rates") {
+      const list = Array.isArray(body.workers) ? body.workers : null;
+      if (!list || list.length > 5000) throw new HttpError(400, 'Expected { "workers": [ ... ] } with at most 5,000 entries.');
+      const money = (v: unknown) => (v === undefined || v === null ? null : parseMoney(String(v)));
+      return {
+        results: list.map((p: any, i: number) => {
+          const w = p?.worker ?? {};
+          const { worker, problem } = earnings.resolveWorker(businessId, "api", {
+            email: typeof w.email === "string" ? w.email : undefined, externalId: typeof w.employeeId === "string" ? w.employeeId : undefined, name: typeof w.name === "string" ? w.name : undefined,
+          });
+          if (!worker) return { index: i, result: "rejected", reason: problem };
+          const gross = money(p.gross), net = money(p.net);
+          if (gross === null || net === null) return { index: i, result: "rejected", reason: 'needs "gross" and "net" from a recent paycheck' };
+          try {
+            const r = payroll.setRateFromPaycheck(worker.id, { gross, net, taxes: money(p.taxes), deductions: money(p.deductions) });
+            return { index: i, result: "saved", worker: worker.name, takeHomePercent: r.takeHomeBps / 100 };
+          } catch (e) {
+            if (e instanceof PayrollError) return { index: i, result: "rejected", reason: e.message };
+            throw e;
+          }
+        }),
+      };
+    }
     if (path === "/api/v1/paychecks") {
       const list = Array.isArray(body.paychecks) ? body.paychecks : null;
       if (!list || list.length > 5000) throw new HttpError(400, 'Expected { "paychecks": [ ... ] } with at most 5,000 entries.');
@@ -258,7 +282,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     }
 
     if (req.method !== "POST") return send(405, "text/plain", "Method not allowed", { Allow: "GET, POST" });
-    if (path === "/api/v1/earnings" || path === "/api/v1/paychecks" || path.startsWith("/api/v1/connectors/")) return json(200, await handleApi(req, path));
+    if (path === "/api/v1/earnings" || path === "/api/v1/paychecks" || path === "/api/v1/worker-rates" || path.startsWith("/api/v1/connectors/")) return json(200, await handleApi(req, path));
     if (req.headers.origin !== origin.origin) return json(403, { error: "Request blocked: wrong origin." });
     if (!String(req.headers["content-type"]).startsWith("application/json")) return json(415, { error: "Expected JSON." });
     if (path.startsWith("/auth/") && rateLimited(req)) return json(429, { error: "Too many attempts. Wait a few minutes and try again." });

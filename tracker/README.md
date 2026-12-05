@@ -154,6 +154,19 @@ Taxes are withheld per **paycheck**, on the whole pay period's gross, by the bus
 left on payday = confirmed take-home pay − everything pulled early
 ```
 
+**Each day's pay after taxes.** The business already pays each worker on a regular schedule, so it knows what share of their gross they take home. Morcoin records that once per worker from a recent paycheck, and from then on every approved day is worth `gross × take-home share`:
+
+```
+Maya's last paycheck: $1,600 gross − $286 taxes − $50 deductions = $1,264  →  takes home 79%
+One 8-hour day at $20/h = $160 gross  →  $126.40 after taxes
+She can cash out $113.76 today (90%); the other $12.64 comes with her paycheck
+```
+
+```bash
+npm run tracker -- payroll rate --email maya@example.com --gross 1600 --taxes 286 --deductions 50 --net 1264
+# or many at once: POST /api/v1/worker-rates {"workers":[{"worker":{"email":"…"},"gross":"1600.00","net":"1264.00"}]}
+```
+
 **Before payroll confirms**, workers can pull up to **90% of their estimated take-home pay** (adjustable per business). The other 10% arrives at once on payday, together with any difference once payroll's real numbers are in. It's a share of take-home pay, not gross, so money owed in taxes is never handed out early.
 
 ```

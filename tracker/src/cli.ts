@@ -53,6 +53,8 @@ Pay periods and paychecks (Morcoin staff):
                    Pay calendar, the share of estimated take-home pay workers can pull early,
                    and the withholding assumed until a worker has confirmed paychecks
   payroll worker --email … [--withholding 0] [--deductions 25.00]   Per-worker estimate settings
+  payroll rate --email … --gross 1600.00 --net 1264.00 [--taxes 286.00 --deductions 50.00]
+                  Worker's after-tax rate, from a regular paycheck the business already ran
   payroll show --email … [--date 2026-12-04]      A worker's paycheck: estimate, pulled, what's left
   payroll confirm --business … --email … --date <period end> --gross 418.00 --net 329.82
                   [--taxes 63.18] [--deductions 25.00]   Final numbers from payroll; settles the paycheck
@@ -335,11 +337,22 @@ function payrollCommand(accounts: Accounts, payroll: Payroll, sub: string | unde
       console.log(`Saved estimate settings for ${u.name}.`);
       return;
     }
+    case "rate": {
+      const u = worker();
+      const r = payroll.setRateFromPaycheck(u.id, {
+        gross: money(values.gross, "gross"), net: money(values.net, "net"),
+        taxes: values.taxes === undefined ? null : money(values.taxes, "taxes"),
+        deductions: values.deductions === undefined ? null : money(values.deductions, "deductions"),
+      });
+      console.log(`${u.name} takes home ${r.takeHomeBps / 100}% of gross. A full $160 day comes to ${formatUsd((160_000_000n * BigInt(r.takeHomeBps)) / 10_000n / 10_000n * 10_000n)} after taxes.`);
+      return;
+    }
     case "show": {
       const u = worker();
       const p = payroll.paycheck(u.id, values.date ?? new Date().toISOString().slice(0, 10));
       console.log(`${u.name}: pay period ${p.period.start} to ${p.period.end}, payday ${p.period.payday} (${p.state.replace("_", " ")})`);
       console.log(`  ${p.shifts} approved shift(s), ${formatUsd(p.approvedGross)} gross${p.shiftsWithoutGross ? ` (+${p.shiftsWithoutGross} without gross)` : ""}`);
+      for (const d of p.days) console.log(`  ${d.date}  ${d.hours === null ? "" : formatHours(d.hours) + " h  "}${d.gross === null ? "" : formatUsd(d.gross) + " gross → "}${formatUsd(d.takeHome)} after taxes`);
       for (const l of p.estimate.lines) console.log(`  ${l}`);
       console.log(`  Pulled early: ${formatUsd(p.pulled)}. Can pull now: ${formatUsd(p.available)}.`);
       if (p.confirmed) {

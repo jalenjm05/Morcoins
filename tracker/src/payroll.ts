@@ -70,6 +70,8 @@ export interface Paycheck {
   approvedGross: bigint;
   /** Shifts whose gross isn't known (sources that only gave take-home pay). */
   shiftsWithoutGross: number;
+  /** Day by day: what each day's work comes to after taxes, at this worker's rate. */
+  days: { date: string; hours: bigint | null; gross: bigint | null; takeHome: bigint }[];
   estimate: {
     withholdingBps: number;
     withholdingSource: "worker setting" | "recent paychecks" | "business default";
@@ -214,6 +216,32 @@ export class Payroll {
     };
   }
 
+  /**
+   * Sets a worker's after-tax rate from a regular paycheck the business
+   * already ran for them (e.g. their last one before Morcoin): what share of
+   * gross they actually take home. From then on each day's work is worth
+   * gross × that share. The paycheck must add up to the cent.
+   */
+  setRateFromPaycheck(workerId: string, p: { gross: bigint; taxes?: bigint | null; deductions?: bigint | null; net: bigint }) {
+    const { gross, net } = p;
+    const taxes = p.taxes ?? null, deductions = p.deductions ?? null;
+    for (const v of [gross, net, taxes, deductions]) {
+      if (v !== null && (v < 0n || !isCents(v))) throw new PayrollError("Amounts must be whole cents and not negative.");
+    }
+    if (gross <= 0n) throw new PayrollError("Gross pay must be more than $0.");
+    if (net > gross) throw new PayrollError(`Take-home pay ${formatUsd(net)} is more than gross ${formatUsd(gross)}.`);
+    if (taxes !== null || deductions !== null) {
+      const expect = gross - (taxes ?? 0n) - (deductions ?? 0n);
+      if (expect !== net) throw new PayrollError(`That paycheck doesn't add up: gross ${formatUsd(gross)} − taxes ${formatUsd(taxes ?? 0n)} − deductions ${formatUsd(deductions ?? 0n)} = ${formatUsd(expect)}, not ${formatUsd(net)}.`);
+    }
+    // Everything taken out (taxes and deductions) becomes one share of gross, so it's
+    // spread across the days worked the way the paycheck spreads it. Rounded so the
+    // take-home share is never overstated.
+    const bps = Number(bpsUp(gross - net, gross));
+    this.setWorkerSettings(workerId, { withholdingBps: bps, fixedDeductions: 0n });
+    return { withholdingBps: bps, takeHomeBps: 10_000 - bps };
+  }
+
   // ---- Settings ----
 
   setSchedule(s: PaySchedule) {
@@ -318,6 +346,16 @@ export class Payroll {
     // A share of TAKE-HOME pay, not gross: taxes are never handed out early.
     const pullable = shareDown(takeHome, access);
 
+    const byDay = new Map<string, { hours: bigint | null; gross: bigint | null; takeHome: bigint }>();
+    for (const e of shifts) {
+      const d = byDay.get(e.workDate) ?? { hours: 0n, gross: 0n, takeHome: 0n };
+      d.hours = d.hours === null || e.hours === null ? null : d.hours + e.hours;
+      d.gross = d.gross === null || e.gross === null ? null : d.gross + e.gross;
+      d.takeHome += e.basis === "net" ? e.amount : shareDown(e.amount, BPS - w.bps);
+      byDay.set(e.workDate, d);
+    }
+    const days = [...byDay].sort(([a], [b]) => a.localeCompare(b)).map(([date, d]) => ({ date, ...d }));
+
     const lines: string[] = [];
     if (grossBasis > 0n) lines.push(`${formatUsd(grossBasis)} gross − ${pct(w.bps)} estimated withholding (${w.source}) = ${formatUsd(grossAfter)}`);
     if (netBasis > 0n) lines.push(`${formatUsd(netBasis)} take-home pay as stated by the business`);
@@ -330,7 +368,7 @@ export class Payroll {
     const state: Paycheck["state"] = pc ? "confirmed" : asOf >= period.payday ? "awaiting_payroll" : "open";
     const available = state === "open" && pullable > pulled ? pullable - pulled : 0n;
     return {
-      workerId, workerName: u.name, period, state, shifts: shifts.length, approvedGross, shiftsWithoutGross: withoutGross,
+      workerId, workerName: u.name, period, state, shifts: shifts.length, approvedGross, shiftsWithoutGross: withoutGross, days,
       estimate: { withholdingBps: Number(w.bps), withholdingSource: w.source, fixedDeductions: w.fixed, takeHome, accessBps: sched.accessBps, pullable, lines },
       pulled, available,
       confirmed: pc ? {

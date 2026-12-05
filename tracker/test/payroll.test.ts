@@ -190,3 +190,28 @@ test("schedule can't be changed under existing pulls", () => {
   w.payroll.setSchedule({ businessId: w.bean.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 4000, defaultWithholdingBps: 3000 });
   assert.ok(w.payroll.history().some((e) => e.action === "pull requested"));
 });
+
+test("a worker's rate from their regular paycheck: each day's work after taxes", () => {
+  const w = world();
+  // Maya's last biweekly paycheck before Morcoin: $20/h × 80 h.
+  const r = w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1600"), taxes: $("286"), deductions: $("50"), net: $("1264") });
+  assert.equal(r.takeHomeBps, 7900, "1264 / 1600 = 79% take-home");
+  assert.throws(() => w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1600"), taxes: $("286"), deductions: $("50"), net: $("1300") }), /doesn't add up/);
+
+  // A full 8-hour day at $20/h.
+  w.earnings.ingest(w.bean.id, "api", [{ sourceRef: "d1", worker: { email: "maya@example.com" }, workDate: "2026-12-01", hours: 8_000_000n, rate: $("20"), amount: $("160"), basis: "gross", gross: $("160") }], "t", "t");
+  const p = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-01");
+  assert.deepEqual(p.days.map((d) => [d.date, usd(d.gross!), usd(d.takeHome)]), [["2026-12-01", "$160.00", "$126.40"]]);
+  assert.equal(usd(p.estimate.pullable), "$113.76", "90% today; the other $12.64 comes on payday");
+
+  // Ten such days make the same paycheck the business would have paid.
+  for (let i = 2; i <= 10; i++) {
+    const day = `2026-12-${String(i < 6 ? i : i + 2).padStart(2, "0")}`;
+    w.earnings.ingest(w.bean.id, "api", [{ sourceRef: `d${i}`, worker: { email: "maya@example.com" }, workDate: day, amount: $("160"), basis: "gross", gross: $("160") }], "t", "t");
+  }
+  const full = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-01");
+  assert.equal(usd(full.estimate.takeHome), "$1,264.00");
+  w.payroll.requestPull(w.maya.id, full.available, "2026-12-12");
+  const c = w.payroll.confirmPaycheck(w.bean.id, "payroll", { worker: { email: "maya@example.com" }, periodDate: "2026-12-12", gross: $("1600"), taxes: $("286"), deductions: $("50"), net: $("1264") }, "rosa") as any;
+  assert.equal(usd(c.leftOnPayday), "$126.40", "the 10% held back arrives at once on payday");
+});
