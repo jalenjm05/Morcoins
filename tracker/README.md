@@ -154,22 +154,19 @@ Taxes are withheld per **paycheck**, on the whole pay period's gross, by the bus
 left on payday = confirmed take-home pay − everything pulled early
 ```
 
-**Before payroll confirms**, workers can pull up to **half of what they've earned** in the pay period. This is a hard platform limit; a business can set it lower, never higher. The rest arrives at once on payday.
+**Before payroll confirms**, workers can pull up to **90% of their estimated take-home pay** (adjustable per business). The other 10% arrives at once on payday, together with any difference once payroll's real numbers are in. It's a share of take-home pay, not gross, so money owed in taxes is never handed out early.
 
 ```
-can pull now = 50% of earned this period − already pulled
-               (and never more than the cautious take-home estimate below)
 estimated take-home = take-home amounts the business stated
-                    + gross amounts × (1 − buffer)
+                    + gross amounts × (1 − assumed withholding)
                     − deductions per paycheck
+can pull now        = estimated take-home × 90% − already pulled
 ```
 
-The buffer (10% by default) is what's assumed to be held back until a worker has confirmed paychecks. After that, it comes from, in order:
+Assumed withholding comes from, in order:
 1. A setting for that worker (e.g. 0% for a contractor).
 2. The **highest** rate on their last three confirmed paychecks, rounded up, plus the largest deductions on them.
-3. The business's default.
-
-For most workers, half of earnings is well under real take-home pay, so the 50% limit is what applies. The estimate only matters when withholding is unusually high (large garnishments or deductions), and then it lowers the limit.
+3. The business's default (30% unless set), used only until the first confirmed paycheck.
 
 Every amount a worker can receive is rounded **down** to the cent.
 
@@ -185,7 +182,7 @@ Every amount a worker can receive is rounded **down** to the cent.
 Pulls are checked and recorded in one database transaction, so two requests at once can't spend the same pay. Each pull is taken from the oldest open pay period first. Every setting change, pull and confirmation is logged.
 
 ```bash
-npm run tracker -- payroll schedule --business "Bean There Coffee" --frequency biweekly --anchor 2026-11-29 --payday-lag 5 --access 50 --withholding 30
+npm run tracker -- payroll schedule --business "Bean There Coffee" --frequency biweekly --anchor 2026-11-29 --payday-lag 5 --access 90 --withholding 30
 npm run tracker -- payroll worker  --email luis@example.com --withholding 0          # contractor
 npm run tracker -- payroll show    --email maya@example.com
 npm run tracker -- payroll confirm --business "Bean There Coffee" --email maya@example.com --date 2026-12-12 \

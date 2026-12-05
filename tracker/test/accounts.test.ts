@@ -331,11 +331,11 @@ test("server: workers pull from their own paycheck; payroll confirms by API", as
     fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, cookie: cookie(who) }, body: JSON.stringify(body) });
   try {
     const mine = await (await fetch(origin + "/api/paycheck", { headers: { cookie: cookie(people.maya) } })).json();
-    assert.equal(mine.available, "$100.00"); // half of 200
-    assert.equal((await post("/api/pull", { amount: "100.01" }, people.maya)).status, 400);
+    assert.equal(mine.available, "$80.00"); // 200 × 80% × 50% (this test's business allows 50%)
+    assert.equal((await post("/api/pull", { amount: "80.01" }, people.maya)).status, 400);
     assert.equal((await post("/api/pull", { amount: "50" }, people.rosa)).status, 403, "managers can't pull for workers");
     const pulled = await (await post("/api/pull", { amount: "50.00" }, people.maya)).json();
-    assert.equal(pulled.available, "$50.00");
+    assert.equal(pulled.available, "$30.00");
     const luis = await (await fetch(origin + "/api/paycheck", { headers: { cookie: cookie(people.luis) } })).json();
     assert.equal(luis.available, "$0.00", "one worker's pulls never touch another's pay");
 

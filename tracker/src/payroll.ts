@@ -37,11 +37,10 @@ export interface PaySchedule {
   defaultWithholdingBps: number;
 }
 
-/** Hard platform rule: nobody can pull more than half of what they've earned in a pay period. */
-export const MAX_ACCESS_BPS = 5000;
-export const DEFAULT_ACCESS_BPS = 5000;
-/** Default buffer held back from earnings until a worker has confirmed paychecks. */
-export const DEFAULT_WITHHOLDING_BPS = 1000;
+/** Workers can pull this share of their estimated take-home pay early; the rest arrives at once on payday. */
+export const DEFAULT_ACCESS_BPS = 9000;
+/** Share of gross assumed withheld (taxes + deductions) until a worker has confirmed paychecks. */
+export const DEFAULT_WITHHOLDING_BPS = 3000;
 /** Smallest early pull, to keep network fees and noise sensible. */
 export const MIN_PULL = 1_000_000n;
 const CENT = 10_000n;
@@ -222,7 +221,7 @@ export class Payroll {
     if (!FREQUENCIES.includes(s.frequency)) throw new Error(`frequency must be one of ${FREQUENCIES.join(", ")}`);
     if (!validDate(s.anchor)) throw new Error("anchor must be a date (YYYY-MM-DD) that starts a pay period");
     if (!Number.isInteger(s.paydayLagDays) || s.paydayLagDays < 0 || s.paydayLagDays > 31) throw new Error("payday must be 0 to 31 days after the period ends");
-    if (!Number.isInteger(s.accessBps) || s.accessBps < 0 || s.accessBps > MAX_ACCESS_BPS) throw new Error("workers can pull at most 50% of what they've earned; access share must be 0% to 50%");
+    if (!Number.isInteger(s.accessBps) || s.accessBps < 0 || s.accessBps > 10_000) throw new Error("access share must be 0% to 100%");
     if (!Number.isInteger(s.defaultWithholdingBps) || s.defaultWithholdingBps < 0 || s.defaultWithholdingBps > 10_000) throw new Error("default withholding must be 0% to 100%");
     const existing = this.schedule(s.businessId);
     if (existing && (existing.frequency !== s.frequency || existing.anchor !== s.anchor || existing.paydayLagDays !== s.paydayLagDays)) {
@@ -306,10 +305,9 @@ export class Payroll {
     const period = periodFor(sched, periodDate);
     const shifts = this.earnings.list({ workerId }).filter((e) => e.status !== "cancelled" && e.workDate >= period.start && e.workDate <= period.end);
 
-    let netBasis = 0n, grossBasis = 0n, approvedGross = 0n, withoutGross = 0, earned = 0n;
+    let netBasis = 0n, grossBasis = 0n, approvedGross = 0n, withoutGross = 0;
     for (const e of shifts) {
       if (e.basis === "net") netBasis += e.amount; else grossBasis += e.amount;
-      earned += e.basis === "gross" ? e.amount : e.gross ?? e.amount; // take-home stands in when gross is unknown (lower, so safer)
       if (e.gross !== null) approvedGross += e.gross; else withoutGross++;
     }
     const w = this.withholdingFor(workerId, sched);
@@ -317,18 +315,15 @@ export class Payroll {
     let takeHome = netBasis + grossAfter - w.fixed;
     if (takeHome < 0n) takeHome = 0n;
     const access = BigInt(sched.accessBps);
-    const half = shareDown(earned, access);
-    // Never more than half of what was earned, and never more than the cautious take-home estimate.
-    const pullable = half < takeHome ? half : floorCent(takeHome);
+    // A share of TAKE-HOME pay, not gross: taxes are never handed out early.
+    const pullable = shareDown(takeHome, access);
 
     const lines: string[] = [];
     if (grossBasis > 0n) lines.push(`${formatUsd(grossBasis)} gross − ${pct(w.bps)} estimated withholding (${w.source}) = ${formatUsd(grossAfter)}`);
     if (netBasis > 0n) lines.push(`${formatUsd(netBasis)} take-home pay as stated by the business`);
     if (w.fixed > 0n) lines.push(`− ${formatUsd(w.fixed)} deductions per paycheck`);
     lines.push(`= ${formatUsd(takeHome)} estimated take-home pay`);
-    lines.push(half <= takeHome
-      ? `Can pull early: ${pct(access)} of ${formatUsd(earned)} earned = ${formatUsd(pullable)}`
-      : `Can pull early: ${formatUsd(pullable)} (the take-home estimate is below ${pct(access)} of ${formatUsd(earned)} earned)`);
+    lines.push(`Can pull early: ${pct(access)} of ${formatUsd(takeHome)} = ${formatUsd(pullable)}; the rest arrives on payday`);
 
     const pc = this.db.prepare("SELECT * FROM paychecks WHERE worker_id = ? AND period_start = ?").get(workerId, period.start) as any;
     const pulled = this.pulledIn(workerId, period.start);
