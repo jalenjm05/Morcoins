@@ -9,6 +9,7 @@ import { parseConfig, type Address } from "../src/config.ts";
 import { Ledger } from "../src/db.ts";
 import { Tracker } from "../src/tracker.ts";
 import { Accounts } from "../src/accounts.ts";
+import { Earnings } from "../src/earnings.ts";
 import { scopeFor } from "../src/scope.ts";
 import { buildSummary } from "../src/summary.ts";
 import { newStatus } from "../src/live.ts";
@@ -152,7 +153,7 @@ test("server: everything requires sign-in, and each person gets their own scope"
   const { cfg, ledger, accounts, people } = await world();
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  const server = await startServer({ cfg, ledger, accounts, status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
+  const server = await startServer({ cfg, ledger, accounts, earnings: new Earnings(accounts), status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
   const as = (userId?: string) => ({ headers: (userId ? { cookie: `morcoin_session=${accounts.createSession(userId)}` } : {}) as Record<string, string>, redirect: "manual" as const });
   const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
     fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, ...headers }, body: JSON.stringify(body) });
@@ -207,13 +208,107 @@ test("server: repeated sign-in attempts are rate-limited", async () => {
   const { cfg, ledger, accounts } = await world();
   const port = await freePort();
   const origin = `http://127.0.0.1:${port}`;
-  const server = await startServer({ cfg, ledger, accounts, status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
+  const server = await startServer({ cfg, ledger, accounts, earnings: new Earnings(accounts), status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
   try {
     let last = 0;
     for (let i = 0; i < 32; i++) {
       last = (await fetch(origin + "/auth/invite", { method: "POST", headers: { "content-type": "application/json", origin }, body: '{"token":"x"}' })).status;
     }
     assert.equal(last, 429);
+  } finally {
+    server.close();
+  }
+});
+
+test("server: managers import spreadsheets for their own business only", async () => {
+  const { cfg, ledger, accounts, people } = await world();
+  const earnings = new Earnings(accounts);
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = await startServer({ cfg, ledger, accounts, earnings, status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
+  const cookie = (u: { id: string }) => `morcoin_session=${accounts.createSession(u.id)}`;
+  const post = (path: string, body: unknown, who: { id: string }, extra: Record<string, string> = {}) =>
+    fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, cookie: cookie(who), ...extra }, body: JSON.stringify(body) });
+  const sheet = (csv: string) => Buffer.from(csv).toString("base64");
+  try {
+    // Workers can't import, and can't open the page.
+    assert.equal((await post("/api/import/preview", { filename: "a.csv", data: sheet("x") }, people.maya)).status, 403);
+    assert.equal((await fetch(origin + "/import", { headers: { cookie: cookie(people.maya) }, redirect: "manual" })).status, 302);
+    assert.equal((await fetch(origin + "/import", { headers: { cookie: cookie(people.rosa) } })).status, 200);
+
+    // Rosa's file names a worker from another business: refused, and her businessId choice is ignored.
+    const file = "Name,Date,Hours,Rate,Gross Pay,Net Pay\nMaya Johnson,2026-12-04,5,22,110.00,100.00\nDevon Carter,2026-12-04,4,20,80.00,70.00\n";
+    const gymId = accounts.findBusiness("Northside Fitness")!.id;
+    const prev = await (await post("/api/import/preview", { filename: "week.csv", data: sheet(file), businessId: gymId }, people.rosa)).json();
+    assert.equal(prev.totals.importable, 1);
+    assert.match(prev.rows[1].messages[0], /isn't a worker at this business/);
+    assert.equal(prev.items, undefined, "raw items never leave the server");
+
+    // Another person can't commit Rosa's preview; cross-site commit is blocked.
+    assert.equal((await post("/api/import/commit", { previewId: prev.previewId }, people.sam)).status, 400);
+    assert.equal((await post("/api/import/commit", { previewId: prev.previewId }, people.rosa, { origin: "https://evil.example" })).status, 403);
+    const done = await (await post("/api/import/commit", { previewId: prev.previewId }, people.rosa)).json();
+    assert.equal(done.added, 1);
+    assert.equal((await post("/api/import/commit", { previewId: prev.previewId }, people.rosa)).status, 400, "a preview commits once");
+
+    // Gross-only sheets need an explicit confirmation.
+    const gross = await (await post("/api/import/preview", { filename: "g.csv", data: sheet("Name,Date,Gross Pay\nLuis Ortega,2026-12-04,90\n") }, people.rosa)).json();
+    assert.equal(gross.payBasis, "gross");
+    assert.equal((await post("/api/import/commit", { previewId: gross.previewId }, people.rosa)).status, 400);
+    assert.equal((await (await post("/api/import/commit", { previewId: gross.previewId, acknowledgeGross: true }, people.rosa)).json()).added, 1);
+
+    // What each person can read.
+    const rosaView = await (await fetch(origin + "/api/earnings", { headers: { cookie: cookie(people.rosa) } })).json();
+    assert.deepEqual(rosaView.businesses.map((b: any) => b.name), ["Bean There Coffee"]);
+    assert.equal(rosaView.earnings.length, 2);
+    const samView = await (await fetch(origin + `/api/earnings?business=${rosaView.business.id}`, { headers: { cookie: cookie(people.sam) } })).json();
+    assert.equal(samView.business, null, "a manager can't read another business by changing the URL");
+    assert.equal(samView.earnings.length, 0);
+    const mayaView = await (await fetch(origin + "/api/earnings", { headers: { cookie: cookie(people.maya) } })).json();
+    assert.deepEqual(mayaView.earnings.map((e: any) => [e.worker, e.amount, e.status]), [["Maya Johnson", "$100.00", "available"]]);
+    assert.equal(mayaView.businesses, undefined);
+  } finally {
+    server.close();
+  }
+});
+
+test("server: systems push shifts with a business API key", async () => {
+  const { cfg, ledger, accounts, people } = await world();
+  const earnings = new Earnings(accounts);
+  const bean = accounts.findBusiness("Bean There Coffee")!;
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = await startServer({ cfg, ledger, accounts, earnings, status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
+  const key = earnings.createApiKey(bean.id, "test");
+  const push = (path: string, body: unknown, k = key) =>
+    fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${k}` }, body: JSON.stringify(body) });
+  try {
+    assert.equal((await push("/api/v1/earnings", { shifts: [] }, "mk_nope")).status, 401);
+    const shifts = [
+      { id: "s-1", worker: { email: "maya@example.com" }, date: "2026-12-04", hours: "7.5", amount: "153.00" },
+      { id: "s-2", worker: { email: "devon@example.com" }, date: "2026-12-04", amount: "80" },
+      { id: "s-3", worker: { email: "luis@example.com" }, date: "12/04/2026", amount: "12,50" },
+    ];
+    const r = await (await push("/api/v1/earnings", { shifts })).json();
+    assert.equal(r.added, 1);
+    assert.deepEqual(r.results.map((x: any) => [x.id, x.result]), [["s-3", "rejected"], ["s-1", "added"], ["s-2", "rejected"]]);
+    const again = await (await push("/api/v1/earnings", { shifts: shifts.slice(0, 1) })).json();
+    assert.equal(again.unchanged, 1, "re-sending never pays twice");
+
+    // Square timecards, linked by team member id.
+    earnings.linkWorker(bean.id, "square", "TM_luis", people.luis.id);
+    const sq = await (await push("/api/v1/connectors/square", { timecards: [{
+      id: "TC1", team_member_id: "TM_luis", status: "CLOSED", start_at: "2026-12-04T09:00:00-05:00", end_at: "2026-12-04T17:00:00-05:00",
+      breaks: [{ start_at: "2026-12-04T12:00:00-05:00", end_at: "2026-12-04T12:30:00-05:00", is_paid: false }],
+      wage: { hourly_rate: { amount: 1950, currency: "USD" } }, declared_cash_tip_money: { amount: 1200, currency: "USD" },
+    }] })).json();
+    assert.equal(sq.basis, "gross");
+    assert.equal(sq.added, 1);
+    const luis = earnings.list({ workerId: people.luis.id });
+    assert.equal(luis[0].amount, 158_250_000n, "7.5 h × $19.50 + $12.00 tips = $158.25");
+    assert.equal((await push("/api/v1/connectors/gusto", {})).status, 400, "planned connectors say so");
+    // Keys only work for their own business, and cookies/origin don't matter for this route.
+    assert.equal(earnings.list({ businessId: accounts.findBusiness("Northside Fitness")!.id }).length, 0);
   } finally {
     server.close();
   }

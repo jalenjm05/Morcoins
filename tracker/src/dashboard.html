@@ -207,6 +207,7 @@ footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: cen
     <span class="badge demo" id="demoBadge" hidden>Demo data: not real money</span>
     <span class="badge" id="netBadge"></span>
     <span class="badge" id="livePill"><span class="dot"></span><span>Connecting…</span></span>
+    <a class="btn" id="importLink" href="/import" hidden>Import hours</a>
     <a class="btn" id="csvLink" href="/export.csv" download>Download CSV</a>
     <span class="badge user" id="whoBadge" hidden><span id="whoName"></span><button class="link" id="signOut">Sign out</button></span>
   </header>
@@ -413,6 +414,7 @@ function renderChrome() {
   for (const id of ["bizOnly", "paySection", "howItWorks"]) document.getElementById(id).hidden = worker;
   document.getElementById("walletFilter").hidden = worker || state.data.wallets.length <= 1;
   document.getElementById("legend").hidden = worker; // one series: the title names it
+  document.getElementById("importLink").hidden = !v || worker;
   document.getElementById("csvLink").textContent = worker ? "Download my pay" : "Download CSV";
   document.querySelector("#kind [data-kind=internal]").hidden = worker || state.data.wallets.length <= 1;
   document.querySelector("#kind [data-kind=flagged]").hidden = worker;

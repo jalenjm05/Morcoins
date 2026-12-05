@@ -95,6 +95,57 @@ npm run tracker -- dashboard --origin https://dash.morcoin.com --host 127.0.0.1 
 
 Then point an HTTPS reverse proxy (Caddy, nginx, a cloud load balancer) at port 4000. Passkeys are tied to that domain, so pick it before inviting people.
 
+## Approved hours in (earnings intake)
+
+Before anyone is paid, the business tells Morcoin what each worker earned. Each approved shift becomes an **earning** the worker can see: available now, requested, sending or paid. Businesses send hours whichever way suits them, and all three ways go through the same checks.
+
+| Way in | For | Status |
+|---|---|---|
+| **Spreadsheet upload** (`.csv`, `.xlsx`) | Anyone: timesheets, payroll exports, hand-made sheets | Ready |
+| **Earnings API** (`POST /api/v1/earnings`) | Payroll tools, Zapier/Make, a business's own code | Ready |
+| **Square** (`POST /api/v1/connectors/square`) | Square timecards (Labor API), by search result or webhook | Ready. Field names are from Square's docs; verify against a Square sandbox before using real pay |
+| Gusto, QuickBooks Time/Payroll, ADP, Paychex, Toast, 7shifts, Homebase, When I Work, Deputy | | Planned. Each needs a developer or partner account. Until then, use the API through Zapier/Make, or upload their export |
+
+![Import check](docs/import-check.png)
+
+**What the spreadsheet check does.** Managers upload a file on the **Import hours** page. Morcoin finds the header row (even below title rows), works out which column is which, and checks every row:
+
+- Clock in/out minus breaks agrees with the hours. Overnight shifts are handled.
+- Hours × rate (+ overtime + tips) agrees with gross pay, to the cent.
+- Gross − deductions agrees with take-home pay, and take-home pay isn't more than gross.
+- The worker belongs to this business (matched by linked ID, then email, then exact unique name; never guessed).
+- Dates are real (a month 13 is refused, not swapped), there are no duplicate rows, and no shift is over the $2,000 safety limit.
+- A "Total" row agrees with the rows above it.
+
+The manager sees each problem in plain English, can fix the column choices, and approves only the clean rows. If a sheet has no take-home pay column, they must confirm that gross amounts are what workers should get. Tax and wage math stay with the business; Morcoin only checks that the sheet agrees with itself.
+
+**Never paid twice.** Each shift has a stable key: the system's shift ID, or for spreadsheets a fingerprint of worker, date and clock-in. Sending the same shift again changes nothing. A corrected shift updates the earning (logged with before/after) while it's still unrequested. Once a worker requests or is paid for it, it's locked, and later changes are reported as conflicts.
+
+All money math is exact integer arithmetic in millionths of a dollar (USDC's own precision), rounded half-up to the cent. No floating point.
+
+**API example** (a key belongs to one business; create it on the Import page or with `earnings api-key`):
+
+```bash
+curl -X POST https://dash.morcoin.com/api/v1/earnings \
+  -H "Authorization: Bearer mk_…" -H "Content-Type: application/json" \
+  -d '{"shifts":[{"id":"shift-123","worker":{"email":"maya@example.com"},"date":"2026-12-04","hours":"7.5","amount":"153.00"}]}'
+```
+
+Amounts are decimal strings. Each shift in the response comes back as `added`, `updated`, `unchanged`, `cancelled` (send `"cancelled": true`), `rejected` (with the reason) or `conflict`. Keys are stored only as hashes.
+
+**Command line** (Morcoin staff):
+
+```bash
+npm run tracker -- earnings import --business "Bean There Coffee" --file examples/timesheet-with-mistakes.csv   # check only
+npm run tracker -- earnings import --business "Bean There Coffee" --file week.xlsx --commit                      # approve clean rows
+npm run tracker -- earnings list --business "Bean There Coffee"
+npm run tracker -- earnings api-key --business "Bean There Coffee" --name "Gusto via Zapier"
+npm run tracker -- earnings link --business "Bean There Coffee" --source square --external-id TM_123 --email maya@example.com
+npm run tracker -- earnings connectors
+```
+
+`examples/` has a clean timesheet and one with typical mistakes to try.
+
 ## Setup
 
 Requires Node.js 22.18 or newer.
@@ -162,5 +213,6 @@ node test/e2e/passkeys.e2e.cjs demo.log
 - **Multisig gas fees.** With a Safe multisig, gas is paid by whichever signer executes the transaction. Add signer addresses as wallets, or a future "fee payers" list, to record those fees.
 - **Alerts** beyond the terminal (email or Slack).
 - **Hosting** the dashboard on a domain with HTTPS, and inviting people from the dashboard instead of the command line.
-- **Hours approvals.** The dashboard shows wages once paid. Linking each payment to the approved shift it pays for comes with the approvals system.
+- **Worker earnings view and payouts.** Workers can't see or request their approved earnings in the dashboard yet, and nothing is paid from them. That's the next step.
+- **Live connections** to Gusto, QuickBooks, ADP and the others listed above.
 - **Exchange accounts** (Coinbase and others), whose internal movements don't appear on-chain.

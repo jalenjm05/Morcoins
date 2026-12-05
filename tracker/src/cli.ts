@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 import { loadConfig, type Config } from "./config.ts";
 import { viemReader } from "./chain.ts";
@@ -10,6 +10,10 @@ import { newStatus, runLive } from "./live.ts";
 import { startServer } from "./server.ts";
 import { createDemo } from "./demo.ts";
 import { Accounts, INVITE_HOURS, ROLES, type Role } from "./accounts.ts";
+import { Earnings } from "./earnings.ts";
+import { analyzeFile } from "./sheet.ts";
+import { CONNECTORS } from "./connectors.ts";
+import { formatHours, formatUsd } from "./money.ts";
 
 const HELP = `Morcoin USDC tracker (read-only)
 
@@ -34,6 +38,14 @@ Accounts (Morcoin staff only; run on the server):
   accounts invite --email a@b.com     New invite link, e.g. to add a passkey on a new phone
   accounts disable --email a@b.com    Blocks sign-in immediately
 
+Approved earnings (Morcoin staff; managers use the Import page instead):
+  earnings import --business "Bean There Coffee" --file hours.csv [--date 2026-12-04] [--commit]
+                      Check a spreadsheet's math; with --commit, approve the clean rows
+  earnings list [--business …]
+  earnings api-key --business … [--name "Gusto via Zapier"]   Key for systems that send hours
+  earnings link --business … --source square --external-id TM_123 --email maya@…
+  earnings connectors   Which systems can send hours today
+
 Options:
   --config path    Address book and settings (default: config/wallets.json)
   RPC URL can be overridden with the MORCOIN_RPC_URL environment variable.`;
@@ -54,6 +66,11 @@ const { positionals, values } = parseArgs({
     role: { type: "string" },
     business: { type: "string" },
     wallet: { type: "string" },
+    file: { type: "string" },
+    date: { type: "string" },
+    commit: { type: "boolean", default: false },
+    source: { type: "string" },
+    "external-id": { type: "string" },
   },
 });
 
@@ -108,11 +125,15 @@ async function main() {
       if (!origin.startsWith("https://") && !/^http:\/\/localhost(:\d+)?\/?$/.test(origin)) {
         throw new Error(`--origin must be https:// (passkeys require it), or http://localhost for local use. Got ${origin}`);
       }
-      await startServer({ cfg, ledger, accounts, status, demo: !!demo, host: values.host!, port, origin });
+      const earnings = new Earnings(accounts);
+      await startServer({ cfg, ledger, accounts, earnings, status, demo: !!demo, host: values.host!, port, origin });
       console.log(`Dashboard${demo ? " (DEMO DATA)" : ""}: ${origin}`);
       if (demo) {
         console.log("\nDemo sign-in links (each works once; open in a private window to try another person):");
         for (const i of demo.setupAccounts(accounts)) console.log(`  ${i.label}:\n    ${inviteLink(i.token)}`);
+        const bean = accounts.findBusiness("Bean There Coffee")!;
+        console.log(`\nManagers can upload examples/timesheet-clean.csv or examples/timesheet-with-mistakes.csv at ${origin}/import`);
+        console.log(`Demo API key for Bean There Coffee (shown once):\n  ${earnings.createApiKey(bean.id, "demo")}`);
         console.log("");
       } else {
         if (accounts.users().length === 0) {
@@ -150,6 +171,11 @@ async function main() {
       }
       return;
     }
+    case "earnings": {
+      const accounts = new Accounts(cfg.accountsDbPath);
+      try { await earningsCommand(accounts, new Earnings(accounts), positionals[1]); } finally { accounts.close(); }
+      return;
+    }
     case "accounts": {
       const accounts = new Accounts(cfg.accountsDbPath);
       try { accountsCommand(accounts, positionals[1]); } finally { accounts.close(); }
@@ -174,6 +200,67 @@ function warnUntrackedPayoutWallets(accounts: Accounts) {
 function need(v: string | undefined, flag: string): string {
   if (!v) throw new Error(`missing --${flag}`);
   return v;
+}
+
+async function earningsCommand(accounts: Accounts, earnings: Earnings, sub: string | undefined) {
+  const need = (v: string | undefined, flag: string) => { if (!v) throw new Error(`--${flag} is required`); return v; };
+  const business = () => {
+    const b = accounts.findBusiness(need(values.business, "business"));
+    if (!b) throw new Error(`no business matches "${values.business}". See: accounts list`);
+    return b;
+  };
+  switch (sub) {
+    case "import": {
+      const b = business();
+      const file = need(values.file, "file");
+      const r = await analyzeFile(readFileSync(file), file, { businessId: b.id, earnings, defaultDate: values.date });
+      if (r.error) throw new Error(r.error);
+      console.log(`${file}: header on row ${r.headerRow}; paying from ${r.payBasis === "net" ? "take-home pay" : r.payBasis === "gross" ? "GROSS pay" : "hours × rate"}`);
+      for (const n of r.notices) console.log(`  note: ${n}`);
+      for (const row of r.rows) {
+        const mark = row.status === "ok" ? "ok  " : row.status === "warning" ? "WARN" : "ERR ";
+        console.log(`  ${mark} row ${String(row.line).padEnd(4)} ${(row.matchedWorker ?? row.worker).padEnd(18)} ${(row.date ?? "?").padEnd(11)} ${(row.pay ?? "").padStart(10)}  ${row.messages.join(" ")}`);
+      }
+      console.log(`  ${r.totals.importable} of ${r.totals.rows} rows can be approved, ${r.totals.payTotal}. ${r.totals.errors} with errors (skipped).`);
+      if (!values.commit) { console.log("Nothing saved. Re-run with --commit to approve the clean rows."); return; }
+      const s = earnings.ingest(b.id, "spreadsheet", r.items, "cli", file);
+      console.log(`Saved: ${s.added} added, ${s.updated} updated, ${s.unchanged} already there, ${s.cancelled} cancelled, ${s.conflicts} locked (already requested or paid), ${s.rejected} rejected.`);
+      for (const o of s.outcomes) if (o.result === "rejected" || o.result === "conflict") console.log(`  ${o.result}: ${o.reason}`);
+      return;
+    }
+    case "list": {
+      const b = values.business ? business() : undefined;
+      const list = earnings.list({ businessId: b?.id }).slice(0, Number(values.limit));
+      if (list.length === 0) return console.log("No approved earnings yet.");
+      for (const e of list) console.log(`${e.workDate}  ${e.workerName.padEnd(18)} ${(e.hours === null ? "" : formatHours(e.hours) + " h").padStart(8)} ${formatUsd(e.amount).padStart(10)}  ${e.status.padEnd(9)} ${e.source}`);
+      return;
+    }
+    case "api-key": {
+      const b = business();
+      const key = earnings.createApiKey(b.id, values.name ?? "API key");
+      console.log(`API key for ${b.name} (shown once; store it in the sending system):\n  ${key}\n\nSend approved shifts:\n  curl -X POST <dashboard>/api/v1/earnings -H "Authorization: Bearer ${key.slice(0, 6)}…" -H "Content-Type: application/json" \\\n    -d '{"shifts":[{"id":"shift-1","worker":{"email":"maya@example.com"},"date":"2026-12-04","hours":"7.5","amount":"153.00"}]}'`);
+      return;
+    }
+    case "revoke-keys": {
+      const b = business();
+      console.log(`Revoked ${earnings.revokeApiKeys(b.id)} key(s) for ${b.name}.`);
+      return;
+    }
+    case "link": {
+      const b = business();
+      const u = accounts.userByEmail(need(values.email, "email"));
+      if (!u) throw new Error(`no person with email ${values.email}`);
+      earnings.linkWorker(b.id, need(values.source, "source"), need(values["external-id"], "external-id"), u.id);
+      console.log(`Linked ${values.source} id ${values["external-id"]} to ${u.name}.`);
+      return;
+    }
+    case "connectors": {
+      for (const c of CONNECTORS) console.log(`${c.status === "ready" ? "ready  " : "planned"}  ${c.name}\n         ${c.howTo}`);
+      return;
+    }
+    default:
+      throw new Error("usage: earnings import|list|api-key|revoke-keys|link|connectors (see --help)");
+  }
 }
 
 function accountsCommand(accounts: Accounts, sub: string | undefined) {

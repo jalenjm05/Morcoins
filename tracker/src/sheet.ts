@@ -173,7 +173,7 @@ export function analyzeTable(rows: Cell[][], opts: AnalyzeOptions): SheetReport 
 
   const detected = detectHeader(rows);
   if (!detected && !opts.mapping) {
-    return empty("We couldn't find the column headers. The sheet needs a header row with at least a worker column (name, email or employee ID) and a pay column (net pay, gross pay, hours, or clock in/out).");
+    return { ...empty("We couldn't find the column headers. The sheet needs a header row with at least a worker column (name, email or employee ID) and a pay column (net pay, gross pay, hours, or clock in/out). You can also pick the columns yourself."), headers: rows[0].map(text), headerRow: 1 };
   }
   const headerRow = detected?.headerRow ?? 0;
   const mapping: Mapping = { ...(detected?.mapping ?? {}) };

@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Morcoin Import</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --ink: #191919;
+  --ink-2: #666666;
+  --grid: #e7e7e7;
+  --axis: #c2c2c2;
+  --border: rgba(11, 11, 11, 0.10);
+  --hover: rgba(11, 11, 11, 0.04);
+  --accent: #2370cd;
+  --series-in: #257de0;
+  --series-out: #f47230;
+  --good: #0aac23;
+  --good-ink: #006c10;
+  --warning: #fbb315;
+  --critical: #dc3c3d;
+  --critical-ink: #b42324;
+  --good-wash: rgba(10, 172, 35, 0.08);
+  --warning-wash: rgba(251, 179, 21, 0.12);
+  --critical-wash: rgba(220, 60, 61, 0.08);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --ink: #efefef;
+    --ink-2: #9c9c9c;
+    --grid: #303030;
+    --axis: #474747;
+    --border: rgba(255, 255, 255, 0.10);
+    --hover: rgba(255, 255, 255, 0.05);
+    --accent: #519ced;
+    --series-in: #338ced;
+    --series-out: #e76624;
+    --good-ink: #53c556;
+    --critical-ink: #eb6263;
+    --good-wash: rgba(10, 172, 35, 0.14);
+    --warning-wash: rgba(251, 179, 21, 0.12);
+    --critical-wash: rgba(220, 60, 61, 0.16);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b;
+  --surface: #191919;
+  --ink: #efefef;
+  --ink-2: #9c9c9c;
+  --grid: #303030;
+  --axis: #474747;
+  --border: rgba(255, 255, 255, 0.10);
+  --hover: rgba(255, 255, 255, 0.05);
+  --accent: #519ced;
+  --series-in: #338ced;
+  --series-out: #e76624;
+  --good-ink: #53c556;
+  --critical-ink: #eb6263;
+  --good-wash: rgba(10, 172, 35, 0.14);
+  --warning-wash: rgba(251, 179, 21, 0.12);
+  --critical-wash: rgba(220, 60, 61, 0.16);
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--ink);
+  font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+a { color: var(--accent); }
+button, select, input { font: inherit; color: inherit; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 16px 48px; }
+
+/* Header */
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; padding: 20px 0 16px; }
+.brand { display: flex; align-items: baseline; gap: 10px; margin-right: auto; }
+.brand h1 { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; }
+.brand span { color: var(--ink-2); font-size: 14px; }
+.badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px; border-radius: 999px; font-size: 13px; border: 1px solid var(--border); background: var(--surface); white-space: nowrap; }
+.badge.demo { background: var(--warning-wash); border-color: transparent; font-weight: 600; }
+.dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ink-2); flex: none; }
+.dot.good { background: var(--good); box-shadow: 0 0 0 3px var(--good-wash); }
+.dot.warning { background: var(--warning); }
+.dot.critical { background: var(--critical); }
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); cursor: pointer; text-decoration: none; color: var(--ink); font-size: 14px; white-space: nowrap; }
+.btn:hover { background: var(--hover); }
+.user { gap: 8px; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); cursor: pointer; font-size: 13px; }
+.link:hover { text-decoration: underline; }
+
+/* Health banner */
+.health { display: flex; gap: 12px; align-items: flex-start; padding: 14px 16px; border-radius: 12px; margin-bottom: 16px; border: 1px solid var(--border); }
+.health.ok { background: var(--good-wash); }
+.health.bad { background: var(--critical-wash); }
+.health .icon { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 14px; }
+.health.ok .icon { background: var(--good); }
+.health.bad .icon { background: var(--critical); }
+.health strong { display: block; font-size: 16px; }
+.health p { margin: 2px 0 0; color: var(--ink-2); }
+
+/* Filters */
+.filters { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 16px; }
+.seg { display: inline-flex; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 3px; overflow-x: auto; max-width: 100%; }
+.seg button { border: 0; background: none; padding: 5px 12px; border-radius: 7px; cursor: pointer; white-space: nowrap; font-size: 14px; color: var(--ink-2); }
+.seg button:hover { background: var(--hover); }
+.seg button[aria-pressed="true"] { background: var(--ink); color: var(--surface); font-weight: 600; }
+select, input[type="search"] { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; }
+
+/* Cards & tiles */
+.grid { display: grid; gap: 16px; }
+.tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); margin-bottom: 16px; }
+.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); margin-top: 16px; }
+@media (max-width: 900px) { .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } .two { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 420px) { .tiles { grid-template-columns: minmax(0, 1fr); } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+.card h2 { margin: 0; font-size: 15px; font-weight: 650; }
+.card .sub { margin: 2px 0 12px; color: var(--ink-2); font-size: 13px; }
+.card-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-start; justify-content: space-between; }
+.tile .label { color: var(--ink-2); font-size: 13px; }
+.tile .value { font-size: 26px; font-weight: 650; letter-spacing: -0.02em; margin: 4px 0 2px; overflow-wrap: anywhere; }
+.tile .note { color: var(--ink-2); font-size: 13px; }
+
+/* Chart */
+.legend { display: flex; gap: 16px; font-size: 13px; color: var(--ink-2); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.swatch { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.chart { position: relative; margin-top: 8px; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.chart .hit { fill: transparent; cursor: default; }
+.chart .hit:hover, .chart .hit:focus { fill: var(--hover); outline: none; }
+.tooltip { position: absolute; pointer-events: none; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,0.12); white-space: nowrap; z-index: 2; }
+.tooltip .t { color: var(--ink-2); margin-bottom: 4px; }
+.tooltip .r { display: flex; align-items: center; gap: 8px; }
+.tooltip .key { width: 12px; height: 2px; border-radius: 1px; }
+.tooltip b { font-variant-numeric: tabular-nums; }
+.empty { color: var(--ink-2); padding: 24px 0; text-align: center; }
+
+/* Tables & lists */
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; font-weight: 500; color: var(--ink-2); font-size: 13px; padding: 6px 8px; border-bottom: 1px solid var(--grid); }
+td { padding: 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+tr:last-child td { border-bottom: 0; }
+.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+.muted { color: var(--ink-2); }
+.small { font-size: 13px; }
+
+.wallet { padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.wallet-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.wallet:last-child { border-bottom: 0; }
+.wallet .bal { font-size: 18px; font-weight: 650; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.check { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.check.ok { color: var(--good-ink); }
+.check.bad { color: var(--critical-ink); }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
+
+.alert { display: flex; gap: 10px; padding: 10px 12px; border-radius: 10px; margin-bottom: 8px; }
+.alert.critical { background: var(--critical-wash); }
+.alert.warning { background: var(--warning-wash); }
+.alert .sev { flex: none; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; height: fit-content; color: #fff; }
+.alert.critical .sev { background: var(--critical); }
+.alert.warning .sev { background: var(--warning); color: #0b0b0b; }
+.alert strong { display: block; }
+.alert p { margin: 2px 0 4px; color: var(--ink-2); font-size: 13px; overflow-wrap: anywhere; }
+.allclear { display: flex; gap: 8px; align-items: center; color: var(--good-ink); padding: 8px 0; }
+
+.feed-item { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--grid); align-items: start; }
+.feed-item:last-child { border-bottom: 0; }
+.dir { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; font-size: 15px; font-weight: 700; background: var(--hover); color: var(--ink-2); }
+.dir.in { background: color-mix(in srgb, var(--series-in) 14%, transparent); color: var(--series-in); }
+.dir.out { background: color-mix(in srgb, var(--series-out) 16%, transparent); color: var(--series-out); }
+.feed-item .what { font-weight: 550; overflow-wrap: anywhere; }
+.feed-item .meta { color: var(--ink-2); font-size: 13px; }
+.amt { font-weight: 650; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.amt.in { color: var(--good-ink); }
+.flag { display: inline-block; font-size: 12px; font-weight: 600; padding: 0 6px; border-radius: 4px; background: var(--warning-wash); color: var(--ink); margin-left: 4px; }
+.flag.critical { background: var(--critical-wash); color: var(--critical-ink); }
+.feed-tools { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.more { margin-top: 12px; text-align: center; }
+
+details.how { margin-top: 16px; }
+details.how summary { cursor: pointer; font-weight: 650; }
+details.how ol { padding-left: 20px; margin: 12px 0 0; }
+details.how li { margin-bottom: 8px; }
+details.how dt { font-weight: 600; margin-top: 10px; }
+details.how dd { margin: 2px 0 0; color: var(--ink-2); }
+footer { margin-top: 24px; color: var(--ink-2); font-size: 13px; text-align: center; }
+.stale { opacity: 0.6; transition: opacity .2s; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+/* Import page */
+.steps { color: var(--ink-2); margin: 0 0 12px; font-size: 14px; }
+.upload { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
+input[type="file"], input[type="date"], input[type="text"] { padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; max-width: 100%; }
+.btn.primary { background: var(--ink); color: var(--surface); border-color: transparent; font-weight: 600; }
+.btn.primary:hover { opacity: 0.9; background: var(--ink); }
+.btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+.error { background: var(--critical-wash); color: var(--critical-ink); padding: 10px 12px; border-radius: 10px; margin-top: 12px; }
+.success { background: var(--good-wash); color: var(--good-ink); padding: 10px 12px; border-radius: 10px; margin-top: 12px; }
+.notice.good { background: var(--good-wash); color: var(--good-ink); }
+.notice { background: var(--warning-wash); padding: 10px 12px; border-radius: 10px; margin: 0 0 8px; font-size: 14px; }
+.status { align-self: start; font-size: 12px; font-weight: 700; padding: 1px 8px; border-radius: 999px; white-space: nowrap; }
+.status.ok { background: var(--good-wash); color: var(--good-ink); }
+.status.warning { background: var(--warning-wash); color: var(--ink); }
+.status.error { background: var(--critical-wash); color: var(--critical-ink); }
+tr.row-error td { background: color-mix(in srgb, var(--critical) 4%, transparent); }
+.map { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px 16px; margin: 12px 0; }
+.map label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--ink-2); }
+.confirm { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--grid); }
+.ack { display: flex; gap: 8px; align-items: flex-start; font-size: 14px; max-width: 640px; }
+.conn { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--grid); }
+.conn:last-child { border-bottom: 0; }
+.conn p { grid-column: 1 / -1; margin: 0; color: var(--ink-2); font-size: 13px; }
+.key { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--hover); }
+.key code { display: block; margin-top: 6px; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; }
+.tiles.five { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+@media (max-width: 900px) { .tiles.five { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.stack > * + * { margin-top: 16px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand"><h1>Morcoin</h1><span>Import approved hours</span></div>
+    <select id="bizSelect" aria-label="Business" hidden></select>
+    <a class="btn" href="/">Back to dashboard</a>
+    <span class="badge user" id="whoBadge" hidden><span id="whoName"></span><button class="link" id="signOut">Sign out</button></span>
+  </header>
+
+  <div class="stack">
+    <section class="card">
+      <h2>Upload a timesheet or payroll export</h2>
+      <p class="sub">Any .csv or .xlsx. We find the columns, check every row's math, and show you what we found. Nothing is approved until you confirm.</p>
+      <form class="upload" id="uploadForm">
+        <label class="field">Spreadsheet<input type="file" id="file" accept=".csv,.tsv,.txt,.xlsx" required></label>
+        <label class="field">Work date, if the sheet has no date column<input type="date" id="defaultDate"></label>
+        <button class="btn primary" type="submit" id="checkBtn">Check file</button>
+      </form>
+      <div id="uploadMsg" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="card" id="reportCard" hidden>
+      <div class="card-head">
+        <div><h2 id="reportTitle">What we found</h2><p class="sub" id="reportSub"></p></div>
+      </div>
+      <div class="grid tiles five" id="reportTiles"></div>
+      <div id="notices"></div>
+      <details id="mapBox">
+        <summary class="small">Columns we used <span class="muted">(change them if we picked the wrong one)</span></summary>
+        <div class="map" id="mapGrid"></div>
+        <button class="btn" type="button" id="recheckBtn">Check again with these columns</button>
+      </details>
+      <div class="scroll" style="margin-top:12px"><table>
+        <thead><tr><th>Row</th><th>Status</th><th>Worker</th><th>Date</th><th class="num">Hours</th><th class="num">To pay</th><th>What we found</th></tr></thead>
+        <tbody id="rowsBody"></tbody>
+      </table></div>
+      <div class="confirm">
+        <label class="ack" id="ackBox" hidden><input type="checkbox" id="ack"><span id="ackText"></span></label>
+        <span class="muted small" id="confirmNote"></span>
+        <button class="btn primary" type="button" id="commitBtn" disabled>Approve</button>
+      </div>
+      <div id="commitMsg" role="status" aria-live="polite"></div>
+    </section>
+
+    <div class="grid two">
+      <section class="card">
+        <h2>Connect your payroll or scheduling system</h2>
+        <p class="sub">Systems send approved shifts with an API key. Re-sending a shift never pays twice.</p>
+        <div id="connectors"></div>
+        <div class="upload" style="margin-top:12px">
+          <label class="field">Key name<input type="text" id="keyLabel" placeholder="e.g. Gusto via Zapier" maxlength="80"></label>
+          <button class="btn" type="button" id="keyBtn">Create API key</button>
+        </div>
+        <div id="keyOut"></div>
+      </section>
+      <section class="card">
+        <h2>Recent imports</h2>
+        <p class="sub">Every upload and system sync, and who sent it.</p>
+        <div class="scroll"><table>
+          <thead><tr><th>When</th><th>From</th><th>By</th><th class="num">Added</th><th class="num">Changed</th><th class="num">Problems</th></tr></thead>
+          <tbody id="importsBody"></tbody>
+        </table></div>
+      </section>
+    </div>
+
+    <section class="card">
+      <h2>Approved earnings</h2>
+      <p class="sub">Shifts workers can see. "Available" ones can still be corrected by a new import; requested or paid ones are locked.</p>
+      <div class="scroll"><table>
+        <thead><tr><th>Date</th><th>Worker</th><th class="num">Hours</th><th class="num">Amount</th><th>Status</th><th>Source</th></tr></thead>
+        <tbody id="earningsBody"></tbody>
+      </table></div>
+    </section>
+  </div>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const state = { info: null, business: null, file: null, report: null };
+
+function el(tag, attrs, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k === "class") e.className = v; else if (k === "text") e.textContent = v; else e.setAttribute(k, v);
+  }
+  for (const k of kids) if (k !== null && k !== undefined) e.append(k);
+  return e;
+}
+function setMsg(id, kind, text) { const box = $(id); box.replaceChildren(); if (text) box.append(el("div", { class: kind, text })); }
+function when(iso) { return new Date(iso).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }); }
+function fmtDate(d) { return d ? new Date(d + "T12:00:00Z").toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" }) : ""; }
+
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  if (r.status === 401) { location.href = "/login"; throw new Error("Please sign in."); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || "Something went wrong.");
+  return data;
+}
+
+async function load() {
+  const q = state.business ? "?business=" + encodeURIComponent(state.business) : "";
+  const info = await api("/api/earnings" + q);
+  if (info.viewer.role === "worker") { location.href = "/"; return; }
+  state.info = info;
+  state.business = info.business && info.business.id;
+  $("whoBadge").hidden = false; $("whoName").textContent = info.viewer.name;
+  const sel = $("bizSelect");
+  sel.hidden = info.businesses.length <= 1;
+  sel.replaceChildren(...info.businesses.map((b) => { const o = el("option", { value: b.id, text: b.name }); o.selected = b.id === state.business; return o; }));
+  renderConnectors(); renderImports(); renderEarnings();
+}
+
+function renderConnectors() {
+  const ready = state.info.connectors.filter((c) => c.status === "ready");
+  const planned = state.info.connectors.filter((c) => c.status !== "ready");
+  $("connectors").replaceChildren(...ready.map((c) => el("div", { class: "conn" },
+    el("strong", { text: c.name }), el("span", { class: "status ok", text: "Ready" }), el("p", { text: c.howTo }))),
+    planned.length ? el("div", { class: "conn" }, el("strong", { text: "Coming: " + planned.map((c) => c.name).join(", ") }),
+      el("span", { class: "status warning", text: "Planned" }), el("p", { text: planned[0].howTo })) : null);
+}
+
+function renderImports() {
+  const list = state.info.imports;
+  $("importsBody").replaceChildren(...(list.length ? list.map((i) => el("tr", {},
+    el("td", { style: "white-space:nowrap", text: when(i.createdAt) }),
+    el("td", { text: i.label }),
+    el("td", { class: "muted", text: i.actor }),
+    el("td", { class: "num", text: String(i.summary.added) }),
+    el("td", { class: "num", text: String(i.summary.updated + i.summary.cancelled) }),
+    el("td", { class: "num", text: String(i.summary.rejected + i.summary.conflicts) }))) :
+    [el("tr", {}, el("td", { colspan: "6", class: "empty", text: "No imports yet." }))]));
+}
+
+const STATUS_TEXT = { available: "Available", requested: "Requested", sending: "Sending", paid: "Paid", cancelled: "Cancelled" };
+function renderEarnings() {
+  const list = state.info.earnings;
+  $("earningsBody").replaceChildren(...(list.length ? list.map((e) => el("tr", {},
+    el("td", { text: fmtDate(e.date) }),
+    el("td", { text: e.worker }),
+    el("td", { class: "num", text: e.hours ?? "" }),
+    el("td", { class: "num", text: e.amount }),
+    el("td", {}, el("span", { class: "status " + (e.status === "cancelled" ? "error" : e.status === "available" ? "warning" : "ok"), text: STATUS_TEXT[e.status] || e.status })),
+    el("td", { class: "muted", text: e.source }))) :
+    [el("tr", {}, el("td", { colspan: "6", class: "empty", text: "No approved earnings yet. Upload a timesheet above." }))]));
+}
+
+function readFile(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(",")[1] || "");
+    r.onerror = () => reject(new Error("Couldn't read that file."));
+    r.readAsDataURL(file);
+  });
+}
+
+async function check(mapping) {
+  const f = $("file").files[0];
+  if (!f) return setMsg("uploadMsg", "error", "Choose a file first.");
+  if (f.size > 8 * 1024 * 1024) return setMsg("uploadMsg", "error", "That file is over 8 MB. Export just the pay period you need.");
+  $("checkBtn").disabled = true; setMsg("uploadMsg", "muted small", "Checking…"); setMsg("commitMsg", "", "");
+  try {
+    const data = await readFile(f);
+    const report = await api("/api/import/preview", { businessId: state.business, filename: f.name, data, mapping, defaultDate: $("defaultDate").value || undefined });
+    state.report = report; state.file = f.name;
+    setMsg("uploadMsg", report.error ? "error" : "", report.error || "");
+    renderReport();
+  } catch (e) { setMsg("uploadMsg", "error", e.message); }
+  finally { $("checkBtn").disabled = false; }
+}
+
+function tile(label, value, note) {
+  return el("div", { class: "card tile" }, el("div", { class: "label", text: label }), el("div", { class: "value", text: value }), note ? el("div", { class: "note", text: note }) : null);
+}
+
+function renderReport() {
+  const r = state.report;
+  $("reportCard").hidden = false;
+  $("reportTitle").textContent = state.file;
+  const basis = { net: "take-home (net) pay", gross: "gross pay", hours_x_rate: "hours × hourly rate" }[r.payBasis];
+  $("reportSub").textContent = r.headerRow ? `Headers on row ${r.headerRow}` + (basis ? ` · Paying ${basis}` : "") : "";
+  const t = r.totals;
+  $("reportTiles").replaceChildren(
+    tile("Rows", String(t.rows)), tile("Ready", String(t.ok), "math checks out"),
+    tile("Warnings", String(t.warnings), "importable, worth a look"), tile("Errors", String(t.errors), "won't be imported"),
+    tile("To approve", t.payTotal, `${t.importable} shift${t.importable === 1 ? "" : "s"}`));
+  $("reportTiles").hidden = !!r.error && !t.rows;
+  $("notices").replaceChildren(...r.notices.map((n) => el("p", { class: /matches the rows/.test(n) ? "notice good" : "notice", text: n })));
+
+  // Column mapping
+  const roles = state.info.roles;
+  const opts = (sel) => [el("option", { value: "-1", text: "Not in this file" }), ...r.headers.map((h, i) => { const o = el("option", { value: String(i), text: h || `Column ${i + 1}` }); o.selected = sel === i; return o; })];
+  $("mapGrid").replaceChildren(...Object.keys(roles).map((role) => {
+    const s = el("select", { "data-role": role }); s.append(...opts(r.mapping[role] ? r.mapping[role].column : -1));
+    return el("label", {}, roles[role], s);
+  }));
+  $("mapBox").hidden = r.headers.length === 0;
+  if (r.error) $("mapBox").open = true;
+
+  $("rowsBody").replaceChildren(...r.rows.map((x) => el("tr", { class: "row-" + x.status },
+    el("td", { class: "num", text: String(x.line) }),
+    el("td", {}, el("span", { class: "status " + x.status, text: x.status === "ok" ? "OK" : x.status === "warning" ? "Check" : "Error" })),
+    el("td", { text: x.matchedWorker || x.worker || "" }),
+    el("td", { text: fmtDate(x.date) }),
+    el("td", { class: "num", text: x.hours ?? "" }),
+    el("td", { class: "num", text: x.pay ?? "" }),
+    el("td", { class: "small", text: x.messages.join(" ") || "Matches" }))));
+
+  const needAck = r.payBasis && r.payBasis !== "net";
+  $("ackBox").hidden = !needAck; $("ack").checked = false;
+  $("ackText").textContent = `I confirm workers should receive these amounts as shown (${basis}), with nothing withheld.`;
+  $("confirmNote").textContent = t.errors ? `${t.errors} row${t.errors === 1 ? "" : "s"} with errors will be skipped. Fix them in the sheet and upload again any time.` : "";
+  updateCommit();
+}
+
+function updateCommit() {
+  const r = state.report, b = $("commitBtn");
+  const n = r && r.previewId ? r.totals.importable : 0;
+  b.textContent = r && r.committed ? "Approved" : n ? `Approve ${n} shift${n === 1 ? "" : "s"} · ${r.totals.payTotal}` : "Nothing to approve";
+  b.disabled = !n || (!$("ackBox").hidden && !$("ack").checked);
+}
+
+async function commit() {
+  const r = state.report;
+  $("commitBtn").disabled = true;
+  try {
+    const s = await api("/api/import/commit", { previewId: r.previewId, acknowledgeGross: $("ack").checked });
+    const parts = [`${s.added} added`, s.updated && `${s.updated} corrected`, s.unchanged && `${s.unchanged} already approved`, s.cancelled && `${s.cancelled} cancelled`].filter(Boolean);
+    const problems = s.problems.map((p) => p.reason);
+    setMsg("commitMsg", problems.length ? "error" : "success", `Approved: ${parts.join(", ")}. Workers can see these now.` + (problems.length ? ` Not changed: ${problems.join("; ")}` : ""));
+    state.report = { ...r, previewId: null, committed: true }; updateCommit();
+    await load();
+  } catch (e) { setMsg("commitMsg", "error", e.message); updateCommit(); }
+}
+
+$("uploadForm").addEventListener("submit", (e) => { e.preventDefault(); check(); });
+$("recheckBtn").addEventListener("click", () => {
+  const mapping = {}; for (const s of document.querySelectorAll("#mapGrid select")) mapping[s.dataset.role] = Number(s.value);
+  check(mapping);
+});
+$("ack").addEventListener("change", updateCommit);
+$("commitBtn").addEventListener("click", commit);
+$("bizSelect").addEventListener("change", (e) => { state.business = e.target.value; $("reportCard").hidden = true; load(); });
+$("keyBtn").addEventListener("click", async () => {
+  try {
+    const { key } = await api("/api/api-key", { businessId: state.business, label: $("keyLabel").value });
+    $("keyOut").replaceChildren(el("div", { class: "key" }, el("strong", { text: "Copy this key now. It won't be shown again." }), el("code", { text: key })));
+  } catch (e) { $("keyOut").replaceChildren(el("div", { class: "error", text: e.message })); }
+});
+$("signOut").addEventListener("click", async () => { await api("/auth/logout", {}).catch(() => {}); location.href = "/login"; });
+load().catch((e) => setMsg("uploadMsg", "error", e.message));
+</script>
+</body>
+</html>
