@@ -2,6 +2,9 @@
 
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
+/** Hidden anti-bot field. A meaningless name so browsers and password managers never autofill it. */
+export const HONEYPOT = "mc_hp_field";
+
 export type ContactKind = "email" | "phone";
 export type Contact = { kind: ContactKind; value: string; display: string };
 

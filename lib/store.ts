@@ -1,4 +1,4 @@
-// Signup storage. Uses Postgres when DATABASE_URL is set (production), otherwise a
+// Signup storage. Uses Postgres when a database URL is set (production), otherwise a
 // local JSON file so the site runs with zero setup during development.
 import { neon } from "@neondatabase/serverless";
 import { promises as fs } from "fs";
@@ -11,7 +11,8 @@ export type NewSignup = {
 };
 
 export type WaitlistResult =
-  | { status: "joined"; companyName: string; companySlug: string; position: number; companyTotal: number }
+  // position and companyTotal are missing when the signup was emailed because the database was down.
+  | { status: "joined"; companyName: string; companySlug: string; position?: number; companyTotal?: number }
   | { status: "duplicate" };
 
 export type NewInquiry = {
@@ -38,6 +39,40 @@ interface Store {
 }
 
 type Row = NewSignup & { id: number; createdAt: string };
+
+// ---------- Finding the database ----------
+
+const PREFERRED = ["DATABASE_URL", "POSTGRES_URL", "NEON_DATABASE_URL"];
+const LOOKS_LIKE_DB = /^postgres(ql)?:\/\//i;
+
+/**
+ * Vercel's database integrations don't always name the setting DATABASE_URL: a custom
+ * prefix gives e.g. STORAGE_DATABASE_URL, and older setups only set POSTGRES_URL.
+ * Accept any of them. Returns the setting's name (never logged with its value).
+ */
+export function findDatabaseUrl(): { name: string; url: string } | null {
+  const env = process.env;
+  for (const name of PREFERRED) {
+    const url = env[name]?.trim();
+    if (url && LOOKS_LIKE_DB.test(url)) return { name, url };
+  }
+  for (const name of Object.keys(env).sort()) {
+    const url = env[name]?.trim();
+    if (/_(DATABASE_URL|POSTGRES_URL)$/.test(name) && url && LOOKS_LIKE_DB.test(url)) return { name, url };
+  }
+  return null;
+}
+
+/** Plain-language reason a database call failed, safe to show publicly (no hosts or passwords). */
+export function describeDbError(e: unknown): string {
+  const m = (e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause ?? "")}` : String(e)).toLowerCase();
+  if (m.includes("password authentication failed") || m.includes("authentication")) return "The database rejected the password in the database setting.";
+  if (m.includes("connection string") || m.includes("invalid url")) return "The database setting isn't a valid database address.";
+  if (m.includes("enotfound") || m.includes("fetch failed") || m.includes("getaddrinfo")) return "The database server couldn't be reached.";
+  if (m.includes("does not exist")) return "The database named in the setting doesn't exist.";
+  if (m.includes("suspended") || m.includes("quota") || m.includes("exceeded")) return "The database is paused or over its plan limits.";
+  return "The database returned an error.";
+}
 
 function buildStats(rows: Row[]): Stats {
   const companies = new Map<string, CompanySummary>();
@@ -120,7 +155,10 @@ class FileStore implements Store {
 // ---------- Postgres (production) ----------
 
 class PostgresStore implements Store {
-  private sql = neon(process.env.DATABASE_URL!);
+  private sql;
+  constructor(url: string) {
+    this.sql = neon(url);
+  }
   private ready: Promise<unknown> | null = null;
 
   private init() {
@@ -207,9 +245,25 @@ class PostgresStore implements Store {
 let store: Store | null = null;
 export function getStore(): Store {
   if (!store) {
-    if (process.env.DATABASE_URL) store = new PostgresStore();
-    else if (process.env.VERCEL) throw new Error("DATABASE_URL is not set: signups cannot be saved on Vercel without a database.");
+    const db = findDatabaseUrl();
+    if (db) store = new PostgresStore(db.url);
+    else if (process.env.VERCEL) throw new Error("No database is connected: set DATABASE_URL (Vercel → Storage → connect a Postgres database).");
     else store = new FileStore();
   }
   return store;
+}
+
+/** For the status page: is the database reachable right now? */
+export async function checkDatabase(): Promise<
+  { status: "connected"; setting: string } | { status: "missing" } | { status: "error"; setting: string; reason: string }
+> {
+  const db = findDatabaseUrl();
+  if (!db) return { status: "missing" };
+  try {
+    await neon(db.url)`SELECT 1`;
+    return { status: "connected", setting: db.name };
+  } catch (e) {
+    console.error("health: database check failed", e);
+    return { status: "error", setting: db.name, reason: describeDbError(e) };
+  }
 }

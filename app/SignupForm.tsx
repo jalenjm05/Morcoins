@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useCountUp } from "./components/useCountUp";
+import { HONEYPOT } from "@/lib/contact";
 
 function Celebration() {
   return (
@@ -18,7 +19,7 @@ function Position({ n }: { n: number }) {
 }
 
 type Result =
-  | { status: "joined"; companyName: string; companySlug: string; position: number; companyTotal: number }
+  | { status: "joined"; companyName: string; companySlug: string; position?: number; companyTotal?: number }
   | { status: "duplicate" };
 
 export default function SignupForm({ initialCompany }: { initialCompany: string }) {
@@ -40,14 +41,18 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
         body: JSON.stringify({
           email: form.get("email"),
           company: form.get("company"),
-          website: form.get("website"),
+          [HONEYPOT]: form.get(HONEYPOT),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Something went wrong. Please try again.");
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.status) {
+        setError(data?.error ?? "We couldn't save your signup just now. Please try again in a few minutes.");
+        setShake(true);
+        return;
+      }
       setResult(data as Result);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
+    } catch {
+      setError("Couldn't reach us. Check your connection and try again.");
       setShake(true);
     } finally {
       setSending(false);
@@ -65,18 +70,25 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
 
   if (result?.status === "joined") {
     const link = `${window.location.origin}/waitlist/${result.companySlug}`;
-    const others = result.companyTotal - 1;
+    const { position, companyTotal } = result;
+    const others = companyTotal === undefined ? null : companyTotal - 1;
     return (
       <div className="card success pop">
         <Celebration />
         <p className="eyebrow">You&apos;re in</p>
         <h3>
-          You&apos;re #<Position n={result.position} /> on the <span className="accent">{result.companyName}</span> waitlist.
+          {position === undefined ? (
+            <>You&apos;re on the <span className="accent">{result.companyName}</span> waitlist.</>
+          ) : (
+            <>You&apos;re #<Position n={position} /> on the <span className="accent">{result.companyName}</span> waitlist.</>
+          )}
         </h3>
         <p>
-          {others === 0
-            ? "You're the first from your company. Share the link with coworkers to move your company up the list."
-            : `${others} ${others === 1 ? "coworker has" : "coworkers have"} joined too. Keep it going.`}
+          {others === null
+            ? "Share the link with coworkers to move your company up the list."
+            : others === 0
+              ? "You're the first from your company. Share the link with coworkers to move your company up the list."
+              : `${others} ${others === 1 ? "coworker has" : "coworkers have"} joined too. Keep it going.`}
         </p>
         <div className="share">
           <code>{link}</code>
@@ -124,7 +136,7 @@ export default function SignupForm({ initialCompany }: { initialCompany: string 
       </div>
 
       {/* Honeypot for bots: hidden from people and screen readers. */}
-      <input name="website" tabIndex={-1} autoComplete="off" className="hp" aria-hidden />
+      <input name={HONEYPOT} tabIndex={-1} autoComplete="off" className="hp" aria-hidden />
 
       {error && <p className="error" role="alert">{error}</p>}
       <button className={`button glow ${sending ? "loading" : ""}`} disabled={sending}>
