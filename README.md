@@ -2,7 +2,7 @@
 
 **Worked today? Get paid today.**
 
-Morcoin gives workers access to their wages the same day they work. Once a manager approves their hours, they get paid in stablecoins that same day.
+Morcoin is building same-day pay through stablecoins: workers get access to their wages the same day they work. Once a manager approves their hours, they get paid in stablecoins that same day.
 
 ## The Problem
 

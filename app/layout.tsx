@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Morcoin: worked today? Get paid today.",
   description:
-    "Get your wages the same day you work. Once your manager approves your hours, Morcoin pays you in stablecoins that day. Join your company's waitlist.",
+    "Morcoin is building same-day pay through stablecoins: once your manager approves your hours, you get paid that day. Join your company's early access waitlist.",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -32,7 +32,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </header>
         {children}
         <footer className="footer">
-          <span>© {new Date().getFullYear()} Morcoin</span>
+          <span>© {new Date().getFullYear()} Morcoin · Building same-day pay through stablecoins</span>
           <span className="footer-links">
             <a href="/contact">Contact</a>
             <a href="https://x.com/morcoins" target="_blank" rel="noreferrer">@morcoins on X</a>

@@ -16,17 +16,20 @@ export default async function Home({
     <main>
       <section className="hero hero-split">
         <div className="hero-copy">
-          <p className="eyebrow fade-up">Early access</p>
+          <p className="status-pill fade-up">
+            <span className="status-dot" aria-hidden />
+            We&apos;re building same-day pay through stablecoins
+          </p>
           <h1 className="fade-up d1">
             Worked today? <span className="accent shimmer">Get paid today.</span>
           </h1>
           <p className="lede fade-up d2">
-            Morcoin gets you your wages the same day you work. Once your manager approves your
-            hours, your pay arrives in stablecoins, which are digital dollars, that same day. No
-            more waiting for payday.
+            Morcoin is building a way to get your wages the same day you work. Once your manager
+            approves your hours, your pay is sent in stablecoins, which are digital dollars, that
+            same day. Join the early access waitlist to help bring it to your job.
           </p>
           <div className="hero-actions fade-up d3">
-            <a href="#join" className="button glow">Get same-day pay at your job</a>
+            <a href="#join" className="button glow">Join the waitlist</a>
             <a href="#calculator" className="button ghost">Estimate your pay</a>
           </div>
         </div>

@@ -17,8 +17,9 @@ export default function ContactPage() {
             Bring same-day pay <span className="accent shimmer">to your team.</span>
           </h1>
           <p className="lede fade-up d2">
-            Your managers approve hours like they already do. Your people get paid in stablecoins
-            that same day. Try it below, then tell us about your business.
+            We&apos;re building same-day pay through stablecoins. Your managers approve hours like
+            they already do, and your people get paid that same day. Try the demo below, then tell
+            us about your business.
           </p>
           <div className="fade-up d3">
             <ManagerDemo />
