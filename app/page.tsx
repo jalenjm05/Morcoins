@@ -16,18 +16,21 @@ export default async function Home({
     <main>
       <section className="hero hero-split">
         <div className="hero-copy">
-          <p className="eyebrow fade-up">Early access</p>
+          <p className="status-pill fade-up">
+            <span className="status-dot" aria-hidden />
+            We&apos;re building same-day pay through stablecoins
+          </p>
           <h1 className="fade-up d1">
             Worked today? <span className="accent shimmer">Get paid today.</span>
           </h1>
           <p className="lede fade-up d2">
-            Morcoin gets you your wages the same day you work. Once your manager approves your
-            hours, your pay arrives in stablecoins, which are digital dollars, that same day. No
-            more waiting for payday.
+            Morcoin is building a way to get your wages the same day you work. Once your manager
+            approves your hours, your pay is sent in stablecoins, which are digital dollars, that
+            same day. Join the early access waitlist to help bring it to your job.
           </p>
           <div className="hero-actions fade-up d3">
-            <a href="#join" className="button glow">Get same-day pay at your job</a>
-            <a href="#calculator" className="button ghost">See what you&apos;d get</a>
+            <a href="#join" className="button glow">Join the waitlist</a>
+            <a href="#calculator" className="button ghost">Estimate your pay</a>
           </div>
         </div>
         <div className="hero-visual fade-up d2">
@@ -61,8 +64,11 @@ export default async function Home({
 
       <section id="calculator">
         <Reveal>
-          <h2 className="section-title">See what you&apos;d take home tonight</h2>
-          <p className="section-lede">Pick your pay, your shift, and how often you work.</p>
+          <h2 className="section-title">Estimate what you could take home</h2>
+          <p className="section-lede">
+            Slide to match your pay and schedule. These numbers are estimates for illustration,
+            not a promise of pay.
+          </p>
         </Reveal>
         <Reveal delay={100}>
           <PayCalculator />

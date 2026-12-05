@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { LIMITS, classifyContact, cleanText } from "@/lib/contact";
+import { LIMITS, classifyContact, cleanText, topicLabel } from "@/lib/contact";
 import { sendInquiryEmail } from "@/lib/email";
 import { getStore } from "@/lib/store";
 
@@ -24,15 +24,16 @@ export async function POST(req: Request) {
   const contact = classifyContact(typeof body.contact === "string" ? body.contact : "");
   if (!contact) return bad("contact", "Enter a valid email address or phone number.");
 
+  const topic = topicLabel(body.topic); // unknown values are dropped
   const message = cleanText(body.message, LIMITS.messageMax);
   if (message.length < LIMITS.messageMin) return bad("message", "Tell us a little more about what you need.");
 
   // Save first so an inquiry is never lost, then email it. Either one succeeding is enough.
   const [saved, emailed] = await Promise.allSettled([
     Promise.resolve().then(() =>
-      getStore().addInquiry({ businessName, contact: contact.value, contactKind: contact.kind, message }),
+      getStore().addInquiry({ businessName, contact: contact.value, contactKind: contact.kind, topic, message }),
     ),
-    sendInquiryEmail({ businessName, contact, message }),
+    sendInquiryEmail({ businessName, contact, topic, message }),
   ]);
   if (saved.status === "rejected") console.error("contact: save failed", saved.reason);
   if (emailed.status === "rejected") console.error("contact: email failed", emailed.reason);

@@ -2,7 +2,7 @@
 
 **Worked today? Get paid today.**
 
-Morcoin gives workers access to their wages the same day they work. Once a manager approves their hours, they get paid in stablecoins that same day.
+Morcoin is building same-day pay through stablecoins: workers get access to their wages the same day they work. Once a manager approves their hours, they get paid in stablecoins that same day.
 
 ## The Problem
 
@@ -26,7 +26,7 @@ This repo holds Morcoin's landing page and waitlist (Next.js).
 
 - **`/`**: landing page plus signup. People give two things: an email and the name of the company they work for.
 - **`/waitlist/<company>`**: a shareable page for each company's waitlist, showing how many people have joined. Variations like "Acme Inc." and "ACME corp" share one waitlist.
-- **`/contact`**: contact form for businesses (business name, email or phone, inquiry). Only a valid email address or phone number is accepted. Each inquiry is saved to the database and emailed to the team.
+- **`/contact`**: for businesses. An interactive "you're the manager" demo (approve timesheets, watch workers get paid) next to a step-by-step contact form: business name, email or phone, then the inquiry with an optional topic, plus a review screen. Only a valid email address or phone number is accepted. Each inquiry is saved to the database and emailed to the team.
 - **`/api/stats`**: signup counts per company for the team, never emails. Requires `Authorization: Bearer <ADMIN_TOKEN>`.
 
 ### Run locally
