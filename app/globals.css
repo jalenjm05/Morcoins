@@ -150,22 +150,14 @@ section { padding: 44px 0; scroll-margin-top: 72px; }
 
 /* ---------- Segmented choices (calculator) ---------- */
 .calc { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding: 28px; }
-.calc-inputs { display: grid; gap: 22px; align-content: start; }
+.calc-inputs { display: grid; gap: 30px; align-content: start; }
 .choice-label { display: block; font-weight: 600; font-size: 0.92rem; margin-bottom: 10px; }
-.segmented { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; background: var(--surface-2); padding: 5px; border-radius: 14px; border: 1px solid var(--border); }
-.segmented button {
-  border: 0; background: transparent; color: var(--muted); font-weight: 600; padding: 11px 6px; border-radius: 10px; cursor: pointer;
-  transition: background 0.25s, color 0.25s, transform 0.3s var(--spring), box-shadow 0.25s;
-}
-.segmented button:hover { color: var(--text); background: rgba(255, 255, 255, 0.04); }
-.segmented button.on { background: var(--accent); color: #0b1030; transform: scale(1.04); box-shadow: 0 6px 18px -8px rgba(201, 211, 255, 0.8); }
-.segmented button:active { transform: scale(0.94); }
-.segmented button:focus-visible, .toggle button:focus-visible, .stepper-tabs button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.toggle button:focus-visible, .stepper-tabs button:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
 
 .calc-result { background: var(--surface-2); border-radius: 18px; padding: 24px; display: flex; flex-direction: column; }
 .calc-result .label { color: var(--muted); font-size: 0.9rem; }
 .calc-result .big { font-size: clamp(2.6rem, 7vw, 3.6rem); font-weight: 800; letter-spacing: -0.04em; color: var(--success); font-variant-numeric: tabular-nums; line-height: 1.1; margin: 6px 0 2px; }
-.calc-result .sub { color: var(--muted); font-size: 0.78rem; margin-bottom: 22px; }
+.calc-result .sub { color: var(--muted); font-size: 0.78rem; margin-bottom: 18px; }
 .race { display: grid; gap: 14px; margin-bottom: 18px; }
 .lane { display: grid; grid-template-columns: 110px 1fr auto; gap: 10px; align-items: center; font-size: 0.85rem; }
 .lane span { color: var(--muted); }
@@ -476,3 +468,60 @@ input.big { font-size: 1.1rem; padding: 15px 16px; }
   .paid-pill { padding: 6px 9px; }
   .approve { min-width: 72px; }
 }
+
+/* ---------- Sliders (pay calculator) ---------- */
+.slider-top { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 6px; }
+.slider-top .choice-label { margin: 0; }
+.slider-value { font-weight: 800; font-size: 1.15rem; color: var(--accent); font-variant-numeric: tabular-nums; animation: value-tick 0.25s var(--ease); }
+@keyframes value-tick { from { transform: translateY(-3px); opacity: 0.6; } to { transform: none; opacity: 1; } }
+
+.range-wrap {
+  --thumb: 28px; --track: 8px;
+  --fill: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--p));
+  position: relative; padding-bottom: 26px;
+}
+.range-wrap input[type="range"] {
+  -webkit-appearance: none; appearance: none; display: block; width: 100%; height: var(--thumb);
+  margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; touch-action: pan-y;
+}
+.range-wrap input[type="range"]:focus { outline: none; box-shadow: none; }
+/* WebKit / Blink */
+.range-wrap input[type="range"]::-webkit-slider-runnable-track {
+  height: var(--track); border-radius: 999px;
+  background: linear-gradient(90deg, var(--accent-strong), var(--success)) 0 0 / var(--fill) 100% no-repeat, var(--border);
+}
+.range-wrap input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); border-radius: 50%;
+  margin-top: calc((var(--track) - var(--thumb)) / 2);
+  background: #fff; border: 5px solid var(--accent-strong); box-shadow: 0 4px 14px -2px rgba(79, 124, 255, 0.7);
+  transition: transform 0.2s var(--spring), box-shadow 0.2s;
+}
+.range-wrap input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.08); }
+.range-wrap input[type="range"]:active::-webkit-slider-thumb { transform: scale(1.22); box-shadow: 0 0 0 10px rgba(79, 124, 255, 0.18); }
+.range-wrap input[type="range"]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 6px rgba(79, 124, 255, 0.4); }
+/* Firefox */
+.range-wrap input[type="range"]::-moz-range-track { height: var(--track); border-radius: 999px; background: var(--border); }
+.range-wrap input[type="range"]::-moz-range-progress { height: var(--track); border-radius: 999px; background: linear-gradient(90deg, var(--accent-strong), var(--success)); }
+.range-wrap input[type="range"]::-moz-range-thumb {
+  width: calc(var(--thumb) - 10px); height: calc(var(--thumb) - 10px); border-radius: 50%;
+  background: #fff; border: 5px solid var(--accent-strong); box-shadow: 0 4px 14px -2px rgba(79, 124, 255, 0.7);
+  transition: transform 0.2s var(--spring);
+}
+.range-wrap input[type="range"]:active::-moz-range-thumb { transform: scale(1.22); }
+.range-wrap input[type="range"]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 6px rgba(79, 124, 255, 0.4); }
+
+/* Number line under each slider, aligned to the thumb's travel */
+.ticks { position: absolute; left: 0; right: 0; top: calc(var(--thumb) + 2px); height: 22px; pointer-events: none; }
+.ticks span {
+  position: absolute; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--t)); transform: translateX(-50%);
+  display: grid; justify-items: center; gap: 2px; font-size: 0.72rem; font-weight: 600; color: var(--muted);
+  font-variant-numeric: tabular-nums; transition: color 0.2s;
+}
+.ticks span i { width: 2px; height: 6px; border-radius: 1px; background: var(--border); transition: background 0.2s; }
+.ticks span.passed { color: var(--text); }
+.ticks span.passed i { background: var(--accent); }
+
+.week { display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 12px; padding: 12px 14px; margin-bottom: 18px; border-radius: 12px; background: rgba(255, 255, 255, 0.03); border: 1px solid var(--border); }
+.week span { color: var(--muted); font-size: 0.85rem; }
+.week strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
+.week small { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; }
