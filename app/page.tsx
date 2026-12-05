@@ -27,7 +27,7 @@ export default async function Home({
           </p>
           <div className="hero-actions fade-up d3">
             <a href="#join" className="button glow">Get same-day pay at your job</a>
-            <a href="#calculator" className="button ghost">See what you&apos;d get</a>
+            <a href="#calculator" className="button ghost">Estimate your pay</a>
           </div>
         </div>
         <div className="hero-visual fade-up d2">
@@ -61,8 +61,11 @@ export default async function Home({
 
       <section id="calculator">
         <Reveal>
-          <h2 className="section-title">See what you&apos;d take home tonight</h2>
-          <p className="section-lede">Pick your pay, your shift, and how often you work.</p>
+          <h2 className="section-title">Estimate what you could take home</h2>
+          <p className="section-lede">
+            Slide to match your pay and schedule. These numbers are estimates for illustration,
+            not a promise of pay.
+          </p>
         </Reveal>
         <Reveal delay={100}>
           <PayCalculator />

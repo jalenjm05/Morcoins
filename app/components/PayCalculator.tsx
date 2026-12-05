@@ -107,17 +107,19 @@ export default function PayCalculator() {
       </div>
 
       <div className="calc-result" aria-live="polite">
-        <span className="label">In your pocket tonight</span>
+        <span className="label">
+          Estimated pay for one shift <span className="est-tag">Estimate</span>
+        </span>
         <span className="big" data-value={perShift.toFixed(2)}>{money(shownShift)}</span>
         <span className="sub">
           {fmtWage(wage)} × {fmtHours(hours)}, before taxes and deductions
         </span>
 
         <div className="week">
-          <span>Every week</span>
+          <span>Estimated weekly pay</span>
           <strong data-value={perWeek.toFixed(2)}>{money(shownWeek)}</strong>
           <small>
-            {fmtShifts(shifts)} × {money(perShift)}, each paid the same day
+            {fmtShifts(shifts)} × {money(perShift)} per shift, before taxes and deductions
           </small>
         </div>
 
@@ -135,9 +137,20 @@ export default function PayCalculator() {
         </div>
 
         <p className="paydays" key={paydays}>
-          That&apos;s <strong>{paydays} {paydays === 1 ? "payday" : "paydays"}</strong> every two weeks instead of one.
+          That could mean <strong>{paydays} {paydays === 1 ? "payday" : "paydays"}</strong> every two weeks
+          instead of one.
         </p>
       </div>
+
+      <p className="disclaimer" role="note">
+        <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden><circle cx="10" cy="10" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.6" /><path d="M10 9v5M10 6.2v.1" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>
+        <span>
+          <strong>Estimates only, not a guarantee.</strong> These figures are for illustration and
+          are not a promise of any pay amount or payment timing. Your actual pay depends on your
+          employer, your pay rate, the hours your employer approves, taxes, deductions and any
+          applicable fees. Same-day pay is only available through employers that offer Morcoin.
+        </span>
+      </p>
     </div>
   );
 }

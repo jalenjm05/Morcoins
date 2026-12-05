@@ -525,3 +525,17 @@ input.big { font-size: 1.1rem; padding: 15px 16px; }
 .week span { color: var(--muted); font-size: 0.85rem; }
 .week strong { font-size: 1.25rem; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; }
 .week small { grid-column: 1 / -1; color: var(--muted); font-size: 0.75rem; }
+
+/* ---------- Estimate labeling ---------- */
+.est-tag {
+  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; vertical-align: 1px;
+  font-size: 0.68rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase;
+  color: #ffd27a; background: rgba(255, 210, 122, 0.12); border: 1px solid rgba(255, 210, 122, 0.35);
+}
+.disclaimer {
+  grid-column: 1 / -1; display: flex; gap: 10px; align-items: flex-start; margin: 0;
+  padding: 14px 16px; border-radius: 12px; font-size: 0.82rem; line-height: 1.5; color: var(--muted);
+  background: rgba(255, 210, 122, 0.06); border: 1px solid rgba(255, 210, 122, 0.25);
+}
+.disclaimer svg { flex: none; color: #ffd27a; margin-top: 1px; }
+.disclaimer strong { color: var(--text); }
