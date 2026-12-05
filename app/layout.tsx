@@ -1,10 +1,17 @@
 import type { Metadata } from "next";
 import "./globals.css";
 
+const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL ?? "https://morcoins.site";
+const TITLE = "Morcoin: worked today? Get paid today.";
+const DESCRIPTION =
+  "Morcoin is building same-day pay through stablecoins: once your manager approves your hours, you get paid that day. Join your company's early access waitlist.";
+
 export const metadata: Metadata = {
-  title: "Morcoin: worked today? Get paid today.",
-  description:
-    "Morcoin is building same-day pay through stablecoins: once your manager approves your hours, you get paid that day. Join your company's early access waitlist.",
+  metadataBase: new URL(SITE_URL),
+  title: TITLE,
+  description: DESCRIPTION,
+  openGraph: { type: "website", siteName: "Morcoin", title: TITLE, description: DESCRIPTION },
+  twitter: { card: "summary_large_image", site: "@morcoins", title: TITLE, description: DESCRIPTION },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

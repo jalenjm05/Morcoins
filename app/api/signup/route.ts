@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { companySlug, cleanCompanyName } from "@/lib/company";
-import { EMAIL_RE } from "@/lib/contact";
+import { EMAIL_RE, HONEYPOT } from "@/lib/contact";
+import { sendSignupEmail } from "@/lib/email";
 import { getStore } from "@/lib/store";
 
 export async function POST(req: Request) {
@@ -12,7 +13,8 @@ export async function POST(req: Request) {
   }
 
   // Honeypot: real people never see or fill this field; bots often do.
-  if (typeof body.website === "string" && body.website.trim() !== "") {
+  const trap = body[HONEYPOT];
+  if (typeof trap === "string" && trap.trim() !== "") {
     return NextResponse.json({ status: "duplicate" });
   }
 
@@ -35,7 +37,18 @@ export async function POST(req: Request) {
     });
     return NextResponse.json(result);
   } catch (err) {
-    console.error("signup failed", err);
-    return NextResponse.json({ error: "Something went wrong on our end. Please try again." }, { status: 500 });
+    console.error("signup: database save failed", err);
+  }
+
+  // Database is down or not connected: email the signup to the team so it isn't lost.
+  try {
+    await sendSignupEmail({ email, companyName });
+    return NextResponse.json({ status: "joined", companyName, companySlug: slug });
+  } catch (err) {
+    console.error("signup: backup email failed too", err);
+    return NextResponse.json(
+      { error: "We couldn't save your signup just now. Please try again in a few minutes." },
+      { status: 503 },
+    );
   }
 }

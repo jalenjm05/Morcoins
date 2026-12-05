@@ -1,9 +1,12 @@
+import type { Metadata } from "next";
 import SignupForm from "./SignupForm";
 import AudienceToggle from "./components/AudienceToggle";
 import HowItWorks from "./components/HowItWorks";
 import PayCalculator from "./components/PayCalculator";
 import PayFlow from "./components/PayFlow";
 import Reveal from "./components/Reveal";
+
+export const metadata: Metadata = { alternates: { canonical: "/" } };
 
 export default async function Home({
   searchParams,

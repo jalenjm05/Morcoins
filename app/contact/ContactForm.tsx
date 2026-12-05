@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { LIMITS, TOPICS, classifyContact } from "@/lib/contact";
+import { HONEYPOT, LIMITS, TOPICS, classifyContact } from "@/lib/contact";
 
 const STEPS = ["Business", "Contact", "Inquiry", "Review"] as const;
 const FIELD_STEP: Record<string, number> = { business: 0, contact: 1, message: 2 };
@@ -82,7 +82,7 @@ export default function ContactForm() {
       const res = await fetch("/api/contact", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ business, contact, topic, message, website: honeypot.current?.value ?? "" }),
+        body: JSON.stringify({ business, contact, topic, message, [HONEYPOT]: honeypot.current?.value ?? "" }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
@@ -264,7 +264,7 @@ export default function ContactForm() {
       {error && <p className="field-error" role="alert" key={error}>{error}</p>}
 
       {/* Honeypot for bots: hidden from people and screen readers. */}
-      <input ref={honeypot} name="website" tabIndex={-1} autoComplete="off" className="hp" aria-hidden />
+      <input ref={honeypot} name={HONEYPOT} tabIndex={-1} autoComplete="off" className="hp" aria-hidden />
 
       <div className="wiz-nav">
         {step > 0 ? (

@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { LIMITS, classifyContact, cleanText, topicLabel } from "@/lib/contact";
+import { HONEYPOT, LIMITS, classifyContact, cleanText, topicLabel } from "@/lib/contact";
 import { sendInquiryEmail } from "@/lib/email";
 import { getStore } from "@/lib/store";
 
@@ -14,7 +14,8 @@ export async function POST(req: Request) {
   }
 
   // Honeypot: hidden from people; bots tend to fill it. Pretend success.
-  if (typeof body.website === "string" && body.website.trim() !== "") {
+  const trap = body[HONEYPOT];
+  if (typeof trap === "string" && trap.trim() !== "") {
     return NextResponse.json({ ok: true });
   }
 
