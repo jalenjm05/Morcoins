@@ -19,7 +19,7 @@ function world() {
   const maya = accounts.addUser({ email: "maya@example.com", name: "Maya Johnson", role: "worker", businessId: bean.id, wallet: "0x5555555555555555555555555555555555555555" });
   const luis = accounts.addUser({ email: "luis@example.com", name: "Luis Ortega", role: "worker", businessId: bean.id, wallet: "0x6666666666666666666666666666666666666666" });
   // Two-week periods starting Sunday Nov 29, 2026; paid the Thursday after (5 days later).
-  payroll.setSchedule({ businessId: bean.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 5000, defaultWithholdingBps: 3000 });
+  payroll.setSchedule({ businessId: bean.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 5000, defaultWithholdingBps: 1000 });
   const shift = (ref: string, email: string, date: string, gross: string, basis: "gross" | "net" = "gross") =>
     earnings.ingest(bean.id, "api", [{ sourceRef: ref, worker: { email }, workDate: date, amount: $(gross), basis }], "test", "t");
   return { accounts, earnings, payroll, bean, maya, luis, shift };
@@ -36,19 +36,20 @@ test("periods: weekly, biweekly, semimonthly and monthly calendars", () => {
   assert.deepEqual(periodFor({ ...bi, frequency: "monthly", paydayLagDays: 3 }, "2026-12-31"), { start: "2026-12-01", end: "2026-12-31", payday: "2027-01-03" });
 });
 
-test("estimate: gross shifts minus cautious withholding, half of it pullable", () => {
+test("estimate: never more than half of what was earned", () => {
   const w = world();
   w.shift("a", "maya@example.com", "2026-12-01", "176.00");
   w.shift("b", "maya@example.com", "2026-12-02", "132.00");
   const p = w.payroll.paycheck(w.maya.id, "2026-12-03", "2026-12-03");
   assert.equal(p.state, "open");
   assert.equal(usd(p.approvedGross), "$308.00");
-  assert.equal(usd(p.estimate.takeHome), "$215.60"); // 308 × 70%
-  assert.equal(usd(p.estimate.pullable), "$107.80"); // half
+  assert.equal(usd(p.estimate.takeHome), "$277.20"); // 308 − 10% buffer
+  assert.equal(usd(p.estimate.pullable), "$154.00"); // half of 308
   assert.equal(p.estimate.withholdingSource, "business default");
   assert.deepEqual(p.estimate.lines, [
-    "$308.00 gross − 30% estimated withholding (business default) = $215.60",
-    "= $215.60 estimated take-home pay; 50% of it can be pulled early: $107.80",
+    "$308.00 gross − 10% estimated withholding (business default) = $277.20",
+    "= $277.20 estimated take-home pay",
+    "Can pull early: 50% of $308.00 earned = $154.00",
   ]);
 });
 
@@ -57,14 +58,14 @@ test("pulls: can't exceed what's available, and the paycheck shows what's left",
   w.shift("a", "maya@example.com", "2026-12-01", "176.00");
   w.shift("b", "maya@example.com", "2026-12-02", "132.00");
   w.payroll.requestPull(w.maya.id, $("100"), "2026-12-03");
-  assert.equal(usd(w.payroll.available(w.maya.id, "2026-12-03")), "$7.80");
-  assert.throws(() => w.payroll.requestPull(w.maya.id, $("10"), "2026-12-03"), /up to \$7\.80/);
+  assert.equal(usd(w.payroll.available(w.maya.id, "2026-12-03")), "$54.00");
+  assert.throws(() => w.payroll.requestPull(w.maya.id, $("54.01"), "2026-12-03"), /up to \$54\.00/);
   assert.throws(() => w.payroll.requestPull(w.maya.id, $("0.50"), "2026-12-03"), /smallest pull/);
   assert.throws(() => w.payroll.requestPull(w.maya.id, 1_234_567n, "2026-12-03"), /whole cents/);
 
   // A new shift raises what's available.
   w.shift("c", "maya@example.com", "2026-12-05", "110.00");
-  assert.equal(usd(w.payroll.available(w.maya.id, "2026-12-06")), "$46.30"); // 418 × 70% × 50% − 100
+  assert.equal(usd(w.payroll.available(w.maya.id, "2026-12-06")), "$109.00"); // half of 418 − 100
 
   // Payroll confirms the real paycheck: what's left = take-home − pulled.
   const r = w.payroll.confirmPaycheck(w.bean.id, "payroll", { worker: { email: "maya@example.com" }, periodDate: "2026-12-12", gross: $("418"), taxes: $("63.18"), deductions: $("25"), net: $("329.82") }, "rosa");
@@ -118,7 +119,8 @@ test("estimates learn from confirmed paychecks, always erring cautious", () => {
   assert.equal(p.estimate.withholdingBps, 1512, "63.18 / 418 = 15.115%, rounded up");
   assert.equal(usd(p.estimate.fixedDeductions), "$25.00");
   assert.equal(usd(p.estimate.takeHome), "$144.76"); // 200 × 84.88% − 25
-  assert.equal(usd(p.estimate.pullable), "$72.38");
+  assert.equal(usd(p.estimate.pullable), "$100.00", "half of $200 earned; the estimate is higher");
+  assert.equal(p.estimate.lines.at(-1), "Can pull early: 50% of $200.00 earned = $100.00");
 });
 
 test("contractors and per-worker settings", () => {
@@ -135,7 +137,8 @@ test("take-home amounts stated by the business are used as-is", () => {
   w.shift("a", "maya@example.com", "2026-12-01", "153.00", "net");
   w.shift("b", "maya@example.com", "2026-12-02", "100.00", "gross");
   const p = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-02");
-  assert.equal(usd(p.estimate.takeHome), "$223.00"); // 153 + 100 × 70%
+  assert.equal(usd(p.estimate.takeHome), "$243.00"); // 153 + 100 × 90%
+  assert.equal(usd(p.estimate.pullable), "$126.50"); // half of 153 + 100
   assert.equal(p.shiftsWithoutGross, 1);
 });
 
@@ -150,18 +153,17 @@ test("after payday, nothing more can be pulled until payroll confirms", () => {
 
 test("pulls span periods oldest first; a failed pull is given back", () => {
   const w = world();
-  w.shift("a", "maya@example.com", "2026-12-10", "100.00"); // period 1: $35 pullable
-  w.shift("b", "maya@example.com", "2026-12-14", "200.00"); // period 2: $70 pullable
-  const r = w.payroll.requestPull(w.maya.id, $("50"), "2026-12-14");
-  assert.deepEqual(r.allocations.map((a) => [a.periodStart, usd(a.amount)]), [["2026-11-29", "$35.00"], ["2026-12-13", "$15.00"]]);
-  // Payroll for period 1: $80 take-home, $35 already pulled, $45 left.
+  w.shift("a", "maya@example.com", "2026-12-10", "100.00"); // period 1: $50 pullable
+  w.shift("b", "maya@example.com", "2026-12-14", "200.00"); // period 2: $100 pullable
+  const r = w.payroll.requestPull(w.maya.id, $("70"), "2026-12-14");
+  assert.deepEqual(r.allocations.map((a) => [a.periodStart, usd(a.amount)]), [["2026-11-29", "$50.00"], ["2026-12-13", "$20.00"]]);
+  // Payroll for period 1: $80 take-home, $50 already pulled, $30 left, sent at once on payday.
   const c = w.payroll.confirmPaycheck(w.bean.id, "payroll", { worker: { email: "maya@example.com" }, periodDate: "2026-12-12", gross: $("100"), net: $("80") }, "rosa") as any;
-  assert.equal(usd(c.leftOnPayday), "$45.00");
-  // The pull fails on-chain: the $35 goes back to period 1's payday, the $15 back to period 2.
+  assert.equal(usd(c.leftOnPayday), "$30.00");
+  // The pull fails on-chain: the $50 goes back to period 1's payday, the $20 back to period 2.
   w.payroll.setPullStatus(r.pullId, "failed");
   assert.deepEqual(w.payroll.dueOnPayday("2026-12-17").map((d) => usd(d.amount)), ["$80.00"]);
-  // Period 2 is now estimated from the confirmed paycheck (20% withheld): 200 × 80% × 50%.
-  assert.equal(usd(w.payroll.available(w.maya.id, "2026-12-14")), "$80.00");
+  assert.equal(usd(w.payroll.available(w.maya.id, "2026-12-14")), "$100.00");
   assert.throws(() => w.payroll.setPullStatus(r.pullId, "paid"), /can't become paid/);
 });
 
@@ -183,6 +185,7 @@ test("schedule can't be changed under existing pulls", () => {
   w.shift("a", "maya@example.com", "2026-12-01", "200.00");
   w.payroll.requestPull(w.maya.id, $("20"), "2026-12-02");
   assert.throws(() => w.payroll.setSchedule({ businessId: w.bean.id, frequency: "weekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 5000, defaultWithholdingBps: 3000 }), /needs Morcoin support/);
+  assert.throws(() => w.payroll.setSchedule({ businessId: w.bean.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 6000, defaultWithholdingBps: 1000 }), /at most 50%/);
   // Changing only the shares is fine.
   w.payroll.setSchedule({ businessId: w.bean.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 4000, defaultWithholdingBps: 3000 });
   assert.ok(w.payroll.history().some((e) => e.action === "pull requested"));

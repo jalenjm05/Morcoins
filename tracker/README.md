@@ -154,19 +154,22 @@ Taxes are withheld per **paycheck**, on the whole pay period's gross, by the bus
 left on payday = confirmed take-home pay − everything pulled early
 ```
 
-**Before payroll confirms**, take-home pay can only be estimated, so workers can pull a capped share of a deliberately cautious estimate:
+**Before payroll confirms**, workers can pull up to **half of what they've earned** in the pay period. This is a hard platform limit; a business can set it lower, never higher. The rest arrives at once on payday.
 
 ```
+can pull now = 50% of earned this period − already pulled
+               (and never more than the cautious take-home estimate below)
 estimated take-home = take-home amounts the business stated
-                    + gross amounts × (1 − assumed withholding)
+                    + gross amounts × (1 − buffer)
                     − deductions per paycheck
-can pull now        = estimated take-home × access share (default 50%) − already pulled
 ```
 
-Assumed withholding comes from, in order:
+The buffer (10% by default) is what's assumed to be held back until a worker has confirmed paychecks. After that, it comes from, in order:
 1. A setting for that worker (e.g. 0% for a contractor).
 2. The **highest** rate on their last three confirmed paychecks, rounded up, plus the largest deductions on them.
-3. The business's default (30% unless set).
+3. The business's default.
+
+For most workers, half of earnings is well under real take-home pay, so the 50% limit is what applies. The estimate only matters when withholding is unusually high (large garnishments or deductions), and then it lowers the limit.
 
 Every amount a worker can receive is rounded **down** to the cent.
 

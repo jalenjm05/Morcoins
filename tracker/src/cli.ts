@@ -49,8 +49,8 @@ Approved earnings (Morcoin staff; managers use the Import page instead):
 
 Pay periods and paychecks (Morcoin staff):
   payroll schedule --business … --frequency weekly|biweekly|semimonthly|monthly --anchor 2026-11-29
-                   --payday-lag 5 [--access 50] [--withholding 30]
-                   Pay calendar, the share of estimated take-home pay workers can pull early,
+                   --payday-lag 5 [--access 50] [--withholding 10]
+                   Pay calendar, the share of earnings workers can pull early (max 50%),
                    and the withholding assumed until a worker has confirmed paychecks
   payroll worker --email … [--withholding 0] [--deductions 25.00]   Per-worker estimate settings
   payroll show --email … [--date 2026-12-04]      A worker's paycheck: estimate, pulled, what's left
@@ -155,7 +155,7 @@ async function main() {
         const bean = accounts.findBusiness("Bean There Coffee")!;
         const payroll = new Payroll(earnings);
         for (const b of accounts.businesses()) {
-          if (!payroll.schedule(b.id)) payroll.setSchedule({ businessId: b.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 5000, defaultWithholdingBps: 3000 });
+          if (!payroll.schedule(b.id)) payroll.setSchedule({ businessId: b.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 5000, defaultWithholdingBps: 1000 });
         }
         console.log(`\nManagers can upload examples/timesheet-clean.csv or examples/timesheet-with-mistakes.csv at ${origin}/import`);
         console.log(`Demo API key for Bean There Coffee (shown once):\n  ${earnings.createApiKey(bean.id, "demo")}`);
@@ -321,7 +321,7 @@ function payrollCommand(accounts: Accounts, payroll: Payroll, sub: string | unde
       if (!FREQUENCIES.includes(frequency)) throw new Error(`--frequency must be ${FREQUENCIES.join(", ")}`);
       payroll.setSchedule({
         businessId: b.id, frequency, anchor: need(values.anchor, "anchor"), paydayLagDays: Number(need(values["payday-lag"], "payday-lag")),
-        accessBps: percentToBps(values.access ?? "50", "access"), defaultWithholdingBps: percentToBps(values.withholding ?? "30", "withholding"),
+        accessBps: percentToBps(values.access ?? "50", "access"), defaultWithholdingBps: percentToBps(values.withholding ?? "10", "withholding"),
       });
       console.log(`${b.name}: ${frequency} pay periods from ${values.anchor}, payday ${values["payday-lag"]} days after each period ends.`);
       return;
