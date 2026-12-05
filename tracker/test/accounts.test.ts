@@ -103,7 +103,8 @@ test("accounts: disabling someone ends their sessions and voids invites", async 
 
 test("accounts: rejects inconsistent people", async () => {
   const { accounts, bean } = await world();
-  assert.throws(() => accounts.addUser({ email: "x@y.com", name: "X", role: "worker", businessId: bean.id }), /wallet/);
+  // Workers can exist before they've added a wallet (they add it after signing up).
+  assert.equal(accounts.addUser({ email: "nowallet@y.com", name: "No Wallet", role: "worker", businessId: bean.id }).wallet, null);
   assert.throws(() => accounts.addUser({ email: "x@y.com", name: "X", role: "manager" }), /business/);
   assert.throws(() => accounts.addUser({ email: "x@y.com", name: "X", role: "admin", businessId: bean.id }), /don't belong/);
   assert.throws(() => accounts.addUser({ email: "x@y.com", name: "X", role: "worker", businessId: bean.id, wallet: GYM }), /payout wallet/);
@@ -349,6 +350,71 @@ test("server: workers pull from their own paycheck; payroll confirms by API", as
     })).json();
     assert.equal(res.results[0].leftOnPayday, "$134.70");
     assert.match(res.results[1].reason, /doesn't add up/);
+  } finally {
+    server.close();
+  }
+});
+
+test("server: self sign-up, team management and what pending workers can see", async () => {
+  const { cfg, ledger, accounts, people } = await world();
+  const earnings = new Earnings(accounts);
+  const { memoryMailer } = await import("../src/mailer.ts");
+  const { mailer, sent } = memoryMailer();
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = await startServer({ cfg, ledger, accounts, earnings, status: newStatus(true), demo: false, host: "127.0.0.1", port, origin, mailer });
+  const bean = accounts.findBusiness("Bean There Coffee")!;
+  const gym = accounts.findBusiness("Northside Fitness")!;
+  const cookie = (u: { id: string }) => `morcoin_session=${accounts.createSession(u.id)}`;
+  const post = (path: string, body: unknown, who?: { id: string }) =>
+    fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, ...(who ? { cookie: cookie(who) } : {}) }, body: JSON.stringify(body) });
+  const get = (path: string, who: { id: string }) => fetch(origin + path, { headers: { cookie: cookie(who) } });
+  try {
+    assert.equal((await fetch(origin + `/join/${bean.joinCode}`)).status, 200);
+    assert.equal((await post("/auth/signup/start", { joinCode: "NOPE-0000", name: "A", email: "a@b.com" })).status, 400);
+    const start = await (await post("/auth/signup/start", { joinCode: bean.joinCode, name: "Jordan Lee", email: "jordan@example.com" })).json();
+    assert.equal(start.businessName, "Bean There Coffee");
+    assert.equal(sent.length, 1);
+    const code = sent[0].text.match(/\b(\d{6})\b/)![1];
+    assert.equal((await post("/auth/signup/verify", { signupId: start.signupId, code: code === "000000" ? "111111" : "000000" })).status, 400);
+    const v = await (await post("/auth/signup/verify", { signupId: start.signupId, code })).json();
+    assert.equal(v.options.authenticatorSelection.userVerification, "required");
+    assert.equal(v.onRoster, false);
+
+    // An existing worker (with a passkey) trying again is told to sign in.
+    accounts.db.prepare("INSERT INTO passkeys (id, user_id, public_key, counter, transports, created_at) VALUES ('pk-maya', ?, x'00', 0, '[]', 'now')").run(people.maya.id);
+    const again = await (await post("/auth/signup/start", { joinCode: bean.joinCode, name: "Maya", email: "maya@example.com" })).json();
+    const code2 = sent[1].text.match(/\b(\d{6})\b/)![1];
+    assert.equal((await post("/auth/signup/verify", { signupId: again.signupId, code: code2 })).status, 409);
+
+    // A pending worker sees nothing but the waiting screen.
+    const pending = accounts.addUser({ email: "pending@example.com", name: "Pat Pending", role: "worker", businessId: bean.id });
+    accounts.db.prepare("UPDATE users SET status = 'pending' WHERE id = ?").run(pending.id);
+    earnings.ingest(bean.id, "api", [{ sourceRef: "p1", worker: { email: "pending@example.com" }, workDate: "2026-12-01", amount: 50_000_000n }], "t", "t");
+    assert.equal((await (await get("/api/me", pending)).json()).status, "pending");
+    assert.deepEqual((await (await get("/api/earnings", pending)).json()).earnings, []);
+    assert.equal((await (await get("/api/summary", pending)).json()).transfers.length, 0);
+
+    // Managers see and manage only their own team.
+    const team = await (await get("/api/team", people.rosa)).json();
+    assert.equal(team.joinLink, `${origin}/join/${bean.joinCode}`);
+    assert.ok(team.workers.some((w: any) => w.name === "Pat Pending" && w.state === "waiting for approval"));
+    assert.equal((await post("/api/team/approve", { workerId: pending.id }, people.sam)).status, 404, "another business's manager can't approve");
+    assert.equal((await post("/api/team/approve", { workerId: pending.id }, people.maya)).status, 403);
+    const after = await (await post("/api/team/approve", { workerId: pending.id }, people.rosa)).json();
+    assert.ok(after.workers.some((w: any) => w.name === "Pat Pending" && w.state === "not signed up yet"));
+    assert.equal((await (await get("/api/earnings", pending)).json()).earnings.length, 1, "confirmed: their pay shows up");
+    const added = await (await post("/api/team/add", { name: "New Person", email: "new@example.com", businessId: gym.id }, people.rosa)).json();
+    assert.equal(added.business.name, "Bean There Coffee", "a manager always acts for their own business");
+    const rotated = await (await post("/api/team/join-code", {}, people.rosa)).json();
+    assert.notEqual(rotated.joinCode, bean.joinCode);
+
+    // Saving a wallet needs a fresh passkey check, not just the session.
+    assert.equal((await post("/api/wallet", { wallet: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" }, pending)).status, 400);
+    const opts = await (await post("/api/wallet/options", {}, pending)).json();
+    assert.equal((await post("/api/wallet", { flowId: opts.flowId, response: { id: "nope" }, wallet: "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed" }, pending)).status, 401);
+    assert.equal(accounts.user(pending.id)!.wallet, null);
+    assert.equal((await post("/api/wallet/options", {}, people.rosa)).status, 403);
   } finally {
     server.close();
   }

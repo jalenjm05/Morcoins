@@ -23,7 +23,8 @@ import {
 } from "@simplewebauthn/server";
 import type { Config } from "./config.ts";
 import type { Ledger } from "./db.ts";
-import { SESSION_HOURS, type Accounts, type User } from "./accounts.ts";
+import { AccountError, SESSION_HOURS, WALLET_CHANGE_HOURS, type Accounts, type User } from "./accounts.ts";
+import { consoleMailer, type Mailer } from "./mailer.ts";
 import { scopeFor } from "./scope.ts";
 import { buildSummary, type SyncStatus } from "./summary.ts";
 import { rows, toCsv } from "./report.ts";
@@ -83,6 +84,8 @@ export interface ServerOptions {
   port: number;
   /** Public URL people open, e.g. https://dash.morcoin.com. Passkeys are bound to its domain. */
   origin: string;
+  /** Sends sign-up codes and wallet alerts. Defaults to printing them in the terminal. */
+  mailer?: Mailer;
 }
 
 interface Preview { businessId: string; userId: string; label: string; items: IncomingEarning[]; payBasis: SheetReport["payBasis"]; expires: number }
@@ -101,10 +104,11 @@ export const paycheckJson = (p: Paycheck) => ({
   confirmed: p.confirmed && { ...p.confirmed, gross: m(p.confirmed.gross), taxes: m(p.confirmed.taxes), deductions: m(p.confirmed.deductions), net: m(p.confirmed.net), leftOnPayday: m(p.confirmed.leftOnPayday), shortfall: m(p.confirmed.shortfall) },
 });
 
-interface Flow { kind: "register" | "login"; challenge: string; inviteToken?: string; expires: number }
+interface Flow { kind: "register" | "login" | "signup" | "stepup"; challenge: string; inviteToken?: string; signupId?: string; userId?: string; expires: number }
 
 export function startServer(opts: ServerOptions): Promise<Server> {
   const { cfg, ledger, accounts, earnings, status, demo } = opts;
+  const mailer = opts.mailer ?? consoleMailer;
   const previews = new Map<string, Preview>();
   const payroll = new Payroll(earnings);
   const apiCalls = new Map<string, number[]>();
@@ -242,6 +246,53 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     };
   }
 
+  /** The worker a manager (or admin) is acting on, checked to be in their business. */
+  const workerFor = (u: User | undefined, workerId: unknown) => {
+    const w = typeof workerId === "string" ? accounts.user(workerId) : undefined;
+    if (!w || w.role !== "worker") throw new HttpError(404, "No such worker.");
+    businessFor(u, w.businessId);
+    if (u!.role === "manager" && w.businessId !== u!.businessId) throw new HttpError(404, "No such worker.");
+    return w;
+  };
+  const teamJson = (businessId: string) => {
+    const b = accounts.business(businessId)!;
+    return {
+      business: { id: b.id, name: b.name }, joinCode: b.joinCode, joinLink: `${origin.origin}/join/${b.joinCode}`,
+      workers: accounts.workersOf(b.id).map((w) => ({
+        id: w.id, name: w.name, email: w.email,
+        state: w.disabled ? "disabled" : w.status === "pending" ? "waiting for approval" : accounts.passkeysOf(w.id).length === 0 ? "not signed up yet" : !w.wallet ? "no wallet yet" : w.pendingWallet ? "wallet changing" : "ready",
+        wallet: w.wallet, pendingWallet: w.pendingWallet, pendingWalletAt: w.pendingWalletAt,
+      })),
+    };
+  };
+  const meJson = (u: User) => {
+    const b = u.businessId ? accounts.business(u.businessId) : undefined;
+    return {
+      name: u.name, email: u.email, role: u.role, status: u.status, businessName: b?.name ?? null,
+      wallet: u.wallet, pendingWallet: u.pendingWallet, pendingWalletAt: u.pendingWalletAt, walletChangeHours: WALLET_CHANGE_HOURS,
+    };
+  };
+  const passkeyOptions = async (u: User) => {
+    const options = await generateAuthenticationOptions({ rpID, userVerification: "required", allowCredentials: accounts.passkeysOf(u.id).map((p) => ({ id: p.id, transports: p.transports as any })) });
+    return { flowId: newFlow({ kind: "stepup", challenge: options.challenge, userId: u.id }), options };
+  };
+  /** Re-checks the signed-in person's passkey (Face ID / fingerprint) before a sensitive change. */
+  const stepUp = async (u: User, body: any) => {
+    const flow = takeFlow(body.flowId, "stepup");
+    const pk = typeof body.response?.id === "string" ? accounts.passkey(body.response.id) : undefined;
+    if (flow.userId !== u.id || !pk || pk.userId !== u.id) throw new HttpError(401, "Please confirm with your passkey.");
+    let v;
+    try {
+      v = await verifyAuthenticationResponse({
+        response: body.response, expectedChallenge: flow.challenge, expectedOrigin: origin.origin, expectedRPID: rpID,
+        credential: { id: pk.id, publicKey: pk.publicKey, counter: pk.counter, transports: pk.transports as any }, requireUserVerification: true,
+      });
+    } catch { throw new HttpError(401, "Please confirm with your passkey."); }
+    if (!v.verified) throw new HttpError(401, "Please confirm with your passkey.");
+    accounts.recordPasskeyUse(pk.id, v.authenticationInfo.newCounter);
+  };
+  const accountError = (e: unknown) => { if (e instanceof AccountError) throw new HttpError(400, e.message); throw e; };
+
   const sessionCookie = (token: string) =>
     `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${SESSION_HOURS * 3600}${secureCookie ? "; Secure" : ""}`;
   const clearCookie = `${COOKIE}=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secureCookie ? "; Secure" : ""}`;
@@ -260,8 +311,20 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     const token = parseCookies(req.headers.cookie)[COOKIE];
     const user = accounts.sessionUser(token);
 
+    if ((req.method === "GET" || req.method === "HEAD") && /^\/join\/[A-Za-z0-9-]{4,20}$/.test(path)) {
+      return send(200, "text/html; charset=utf-8", readFileSync(page("join.html"), "utf8"));
+    }
     if (req.method === "GET" || req.method === "HEAD") {
       switch (path) {
+        case "/join":
+          return send(200, "text/html; charset=utf-8", readFileSync(page("join.html"), "utf8"));
+        case "/api/me":
+          if (!user) return json(401, { error: "Please sign in." });
+          return json(200, meJson(user));
+        case "/api/team": {
+          const b = businessFor(user, new URL(req.url ?? "/", origin).searchParams.get("business") ?? undefined);
+          return json(200, teamJson(b.id));
+        }
         case "/login":
         case "/invite":
           return send(200, "text/html; charset=utf-8", readFileSync(page("auth.html"), "utf8"));
@@ -274,7 +337,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
         case "/api/earnings": {
           if (!user) return json(401, { error: "Please sign in." });
           if (user.role === "worker") {
-            return json(200, { viewer: { role: "worker", name: user.name }, earnings: earnings.list({ workerId: user.id }).slice(0, 500).map(earningJson) });
+            return json(200, { viewer: { role: "worker", name: user.name }, earnings: user.status === "active" ? earnings.list({ workerId: user.id }).slice(0, 500).map(earningJson) : [] });
           }
           const all = user.role === "admin" ? accounts.businesses() : accounts.businesses().filter((b) => b.id === user.businessId);
           const want = new URL(req.url ?? "/", origin).searchParams.get("business") ?? (user.role === "manager" ? user.businessId : all[0]?.id);
@@ -292,6 +355,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
         case "/api/paycheck": {
           if (!user) return json(401, { error: "Please sign in." });
           if (user.role === "worker") {
+            if (user.status !== "active") return json(200, { scheduled: false, pending: true });
             if (!user.businessId || !payroll.schedule(user.businessId)) return json(200, { scheduled: false });
             return json(200, {
               scheduled: true, available: formatUsd(payroll.available(user.id)),
@@ -438,6 +502,80 @@ export function startServer(opts: ServerOptions): Promise<Server> {
         const b = businessFor(user, body.businessId);
         const label = typeof body.label === "string" && body.label.trim() ? body.label.trim().slice(0, 80) : "API key";
         return json(200, { key: earnings.createApiKey(b.id, `${label} (created by ${user!.email})`) });
+      }
+      case "/auth/signup/start": {
+        const joinCode = typeof body.joinCode === "string" ? body.joinCode : "";
+        let r;
+        try { r = accounts.startSignup(joinCode, String(body.name ?? ""), String(body.email ?? "")); } catch (e) { return accountError(e); }
+        await mailer.send(String(body.email).trim().toLowerCase(), `Your Morcoin code: ${r.code}`,
+          `Your code to join ${r.business.name} on Morcoin is ${r.code}.\nIt expires in 15 minutes. If you didn't ask for this, ignore this email.`);
+        return json(200, { signupId: r.signupId, businessName: r.business.name });
+      }
+      case "/auth/signup/verify": {
+        let v;
+        try { v = accounts.verifySignup(String(body.signupId ?? ""), String(body.code ?? "")); } catch (e) { return accountError(e); }
+        if (v.outcome === "existing") return json(409, { error: "You already have a Morcoin account. Sign in instead." });
+        const options = await generateRegistrationOptions({
+          rpName: "Morcoin", rpID, userName: v.email, userDisplayName: v.name,
+          userID: new TextEncoder().encode(v.userId ?? randomBytes(16).toString("hex")),
+          attestationType: "none", authenticatorSelection: { residentKey: "required", userVerification: "required" },
+        });
+        return json(200, { flowId: newFlow({ kind: "signup", challenge: options.challenge, signupId: String(body.signupId) }), options, onRoster: v.outcome === "claim" });
+      }
+      case "/auth/signup/finish": {
+        const flow = takeFlow(body.flowId, "signup");
+        let v;
+        try {
+          v = await verifyRegistrationResponse({ response: body.response, expectedChallenge: flow.challenge, expectedOrigin: origin.origin, expectedRPID: rpID, requireUserVerification: true });
+        } catch { v = { verified: false as const }; }
+        if (!v.verified) return json(400, { error: "We couldn't verify that passkey. Please try again." });
+        const c = v.registrationInfo.credential;
+        let u: User;
+        try { u = accounts.finishSignup(flow.signupId!, { id: c.id, publicKey: c.publicKey, counter: c.counter, transports: c.transports ?? [] }); } catch (e) { return accountError(e); }
+        return json(200, { ok: true, status: u.status }, { "Set-Cookie": sessionCookie(accounts.createSession(u.id)) });
+      }
+      case "/api/wallet/options": {
+        if (!user) return json(401, { error: "Please sign in." });
+        if (user.role !== "worker") return json(403, { error: "Only workers have a pay wallet." });
+        return json(200, await passkeyOptions(user));
+      }
+      case "/api/wallet": {
+        if (!user) return json(401, { error: "Please sign in." });
+        if (user.role !== "worker") return json(403, { error: "Only workers have a pay wallet." });
+        if (typeof body.wallet !== "string") return json(400, { error: "Enter your wallet address." });
+        await stepUp(user, body);
+        let r;
+        try { r = accounts.setWallet(user.id, body.wallet); } catch (e) { return accountError(e); }
+        if (r.effectiveAt) {
+          await mailer.send(user.email, "Your Morcoin pay wallet is changing",
+            `Your pay wallet will change to ${r.wallet} on ${new Date(r.effectiveAt).toUTCString()}.\nUntil then, pay keeps going to your current wallet and early cash-outs are paused.\nIf you didn't do this, sign in and cancel the change right away, then contact Morcoin support.`);
+        }
+        return json(200, meJson(accounts.user(user.id)!));
+      }
+      case "/api/wallet/cancel": {
+        if (!user) return json(401, { error: "Please sign in." });
+        accounts.cancelWalletChange(user.id);
+        return json(200, meJson(accounts.user(user.id)!));
+      }
+      case "/api/team/add": {
+        const b = businessFor(user, body.businessId);
+        try {
+          accounts.addUser({ email: String(body.email ?? ""), name: String(body.name ?? ""), role: "worker", businessId: b.id });
+        } catch (e) { return json(400, { error: e instanceof Error ? e.message : "Couldn't add that person." }); }
+        return json(200, teamJson(b.id));
+      }
+      case "/api/team/approve":
+      case "/api/team/reject": {
+        const w = workerFor(user, body.workerId);
+        try {
+          if (path.endsWith("approve")) accounts.approveWorker(w.id, user!.email); else accounts.rejectWorker(w.id, user!.email);
+        } catch (e) { return accountError(e); }
+        return json(200, teamJson(w.businessId!));
+      }
+      case "/api/team/join-code": {
+        const b = businessFor(user, body.businessId);
+        accounts.newJoinCode(b.id);
+        return json(200, teamJson(b.id));
       }
       case "/auth/logout":
         if (token) accounts.endSession(token);

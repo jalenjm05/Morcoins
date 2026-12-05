@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Morcoin Import</title>
+<title>Morcoin Team</title>
 <style>
 :root {
   color-scheme: light;
@@ -232,13 +232,37 @@ tr.row-error td { background: color-mix(in srgb, var(--critical) 4%, transparent
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><h1>Morcoin</h1><span>Import approved hours</span></div>
+    <div class="brand"><h1>Morcoin</h1><span>Team and hours</span></div>
     <select id="bizSelect" aria-label="Business" hidden></select>
     <a class="btn" href="/">Back to dashboard</a>
     <span class="badge user" id="whoBadge" hidden><span id="whoName"></span><button class="link" id="signOut">Sign out</button></span>
   </header>
 
   <div class="stack">
+    <section class="card" id="teamCard">
+      <div class="card-head">
+        <div><h2>Your team</h2><p class="sub">Workers sign themselves up with your join link. People you add here, or whose email is on your hours, are matched automatically; anyone else waits for you to confirm.</p></div>
+      </div>
+      <div class="key" style="margin:0 0 12px">
+        <strong>Join link</strong> <span class="muted small">(share it with your team; the code alone works too)</span>
+        <code id="joinLink"></code>
+        <div style="display:flex;gap:8px;margin-top:8px;flex-wrap:wrap">
+          <button class="btn" type="button" id="copyJoin">Copy link</button>
+          <button class="btn" type="button" id="rotateJoin">New code</button>
+        </div>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>Name</th><th>Email</th><th>Status</th><th>Pay wallet</th><th></th></tr></thead>
+        <tbody id="teamBody"></tbody>
+      </table></div>
+      <form class="upload" id="addForm" style="margin-top:12px">
+        <label class="field">Name<input type="text" id="addName" required maxlength="100"></label>
+        <label class="field">Email<input type="text" id="addEmail" required maxlength="200"></label>
+        <button class="btn" type="submit">Add to team</button>
+      </form>
+      <div id="teamMsg" role="status" aria-live="polite"></div>
+    </section>
+
     <section class="card">
       <h2>Upload a timesheet or payroll export</h2>
       <p class="sub">Any .csv or .xlsx. We find the columns, check every row's math, and show you what we found. Nothing is approved until you confirm.</p>
@@ -340,6 +364,27 @@ async function load() {
   sel.hidden = info.businesses.length <= 1;
   sel.replaceChildren(...info.businesses.map((b) => { const o = el("option", { value: b.id, text: b.name }); o.selected = b.id === state.business; return o; }));
   renderConnectors(); renderImports(); renderEarnings();
+  if (state.business) renderTeam(await api("/api/team?business=" + encodeURIComponent(state.business)));
+}
+
+const TEAM_STATUS = { "ready": "ok", "no wallet yet": "warning", "not signed up yet": "warning", "waiting for approval": "error", "wallet changing": "warning", "disabled": "error" };
+function renderTeam(t) {
+  $("joinLink").textContent = t.joinLink;
+  $("teamBody").replaceChildren(...(t.workers.length ? t.workers.map((w) => {
+    const actions = el("td", { style: "white-space:nowrap" });
+    if (w.state === "waiting for approval") {
+      const ok = el("button", { class: "btn", type: "button", text: "Confirm" });
+      ok.onclick = async () => renderTeam(await api("/api/team/approve", { workerId: w.id }));
+      const no = el("button", { class: "link", type: "button", text: "Doesn't work here", style: "margin-left:8px" });
+      no.onclick = async () => { if (confirm(`Close ${w.name}'s account? They won't be able to sign in.`)) renderTeam(await api("/api/team/reject", { workerId: w.id })); };
+      actions.append(ok, no);
+    }
+    return el("tr", {},
+      el("td", { text: w.name }), el("td", { class: "muted", text: w.email }),
+      el("td", {}, el("span", { class: "status " + (TEAM_STATUS[w.state] || "warning"), text: w.state })),
+      el("td", { class: "mono", text: w.wallet ? w.wallet.slice(0, 6) + "…" + w.wallet.slice(-4) : "" }),
+      actions);
+  }) : [el("tr", {}, el("td", { colspan: "5", class: "empty", text: "No workers yet. Share your join link." }))]));
 }
 
 function renderConnectors() {
@@ -477,6 +522,18 @@ $("keyBtn").addEventListener("click", async () => {
     const { key } = await api("/api/api-key", { businessId: state.business, label: $("keyLabel").value });
     $("keyOut").replaceChildren(el("div", { class: "key" }, el("strong", { text: "Copy this key now. It won't be shown again." }), el("code", { text: key })));
   } catch (e) { $("keyOut").replaceChildren(el("div", { class: "error", text: e.message })); }
+});
+$("copyJoin").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("joinLink").textContent); setMsg("teamMsg", "success", "Link copied."); } catch { setMsg("teamMsg", "error", "Couldn't copy; select the link and copy it."); } });
+$("rotateJoin").addEventListener("click", async () => {
+  if (!confirm("Make a new join code? The old link stops working. People already signed up aren't affected.")) return;
+  renderTeam(await api("/api/team/join-code", { businessId: state.business }));
+});
+$("addForm").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  try {
+    renderTeam(await api("/api/team/add", { businessId: state.business, name: $("addName").value, email: $("addEmail").value }));
+    $("addName").value = ""; $("addEmail").value = ""; setMsg("teamMsg", "success", "Added. They can sign up with the join link using that email.");
+  } catch (err) { setMsg("teamMsg", "error", err.message); }
 });
 $("signOut").addEventListener("click", async () => { await api("/auth/logout", {}).catch(() => {}); location.href = "/login"; });
 load().catch((e) => setMsg("uploadMsg", "error", e.message));

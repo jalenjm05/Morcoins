@@ -561,6 +561,11 @@ export class Payroll {
    * both spend the same pay.
    */
   requestPull(workerId: string, amount: bigint, asOf = today()): { pullId: string; allocations: { periodStart: string; amount: bigint }[] } {
+    const u = this.accounts.user(workerId);
+    if (!u || u.role !== "worker") throw new PayrollError("Only workers can cash out.");
+    if (u.status !== "active") throw new PayrollError(`${this.accounts.business(u.businessId ?? "")?.name ?? "Your employer"} hasn't confirmed your account yet.`);
+    if (!u.wallet) throw new PayrollError("Add your wallet address first, so we know where to send your money.");
+    if (u.pendingWallet) throw new PayrollError(`Your new wallet becomes active on ${new Date(u.pendingWalletAt!).toUTCString()}. Cash-outs resume then, to the new wallet.`);
     if (amount < MIN_PULL) throw new PayrollError(`The smallest pull is ${formatUsd(MIN_PULL)}.`);
     if (!isCents(amount)) throw new PayrollError("Amounts must be whole cents.");
     this.db.exec("BEGIN IMMEDIATE");

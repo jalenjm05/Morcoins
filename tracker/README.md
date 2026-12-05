@@ -60,6 +60,22 @@ Everyone signs in with a **passkey** (Face ID, fingerprint or device PIN). There
 
 This is enforced on the server for every request (`src/scope.ts`). The page never receives data outside the viewer's scope.
 
+**Workers sign themselves up.** Each business has a join link like `https://dash.morcoin.com/join/BEAN-7K2Q`, shown on the manager's **Team and hours** page. A worker opens it and:
+
+1. Enters their name and email. Morcoin emails a 6-digit code (15 minutes, 5 tries, 5 codes an hour per email).
+2. Enters the code, which proves the email is theirs.
+3. Creates a passkey (Face ID, fingerprint or device PIN). No password.
+
+If the business already has that email (added on the Team page, or sent with their hours), the worker is matched to their pay right away. Anyone else waits until a manager taps **Confirm** (or "Doesn't work here", which closes the account). Until confirmed, a worker sees nothing but a waiting message. Managers can make a new join code at any time; the old link stops working.
+
+**Then they add their wallet.** The dashboard asks for the Base address that should receive their pay:
+- Saving it needs a fresh passkey check, not just being signed in.
+- Typos in checksummed addresses are caught. The zero address, business payout wallets and wallets already used by another account are refused.
+- Changing a wallet later takes effect after **48 hours**. Until then, pay keeps going to the old wallet, early cash-outs pause, and the worker is emailed and can cancel. So someone who gets into an account can't quickly redirect pay.
+- Workers can't cash out early until they're confirmed and have a wallet.
+
+**Email:** the demo prints codes in the terminal. Before real users, connect an email provider (Postmark, Amazon SES, Resend…) in `src/mailer.ts`.
+
 **Setting people up** (Morcoin staff, on the server):
 
 ```bash
@@ -69,7 +85,7 @@ npm run tracker -- accounts add-person --role admin --email you@morcoin.com --na
 # Onboard a business: its payout wallet must also be listed under "wallets" in config/wallets.json
 npm run tracker -- accounts add-business --name "Bean There Coffee" --wallet 0x…
 npm run tracker -- accounts add-person --role manager --business "Bean There Coffee" --email rosa@… --name "Rosa Diaz"
-npm run tracker -- accounts add-person --role worker  --business "Bean There Coffee" --email maya@… --name "Maya Johnson" --wallet 0x…
+npm run tracker -- accounts add-person --role worker  --business "Bean There Coffee" --email maya@… --name "Maya Johnson"   # optional: workers can sign up themselves
 
 npm run tracker -- accounts list
 npm run tracker -- accounts invite  --email maya@…   # new link, e.g. for a new phone
@@ -108,7 +124,7 @@ Before anyone is paid, the business tells Morcoin what each worker earned. Each 
 
 ![Import check](docs/import-check.png)
 
-**What the spreadsheet check does.** Managers upload a file on the **Import hours** page. Morcoin finds the header row (even below title rows), works out which column is which, and checks every row:
+**What the spreadsheet check does.** Managers upload a file on the **Team and hours** page. Morcoin finds the header row (even below title rows), works out which column is which, and checks every row:
 
 - Clock in/out minus breaks agrees with the hours. Overnight shifts are handled.
 - Hours × rate (+ overtime + tips) agrees with gross pay, to the cent.

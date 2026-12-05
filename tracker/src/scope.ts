@@ -50,7 +50,11 @@ export function scopeFor(cfg: Config, accounts: Accounts, user: User): Scope {
   }
 
   // Worker: only payments between their own wallet and their employer's payout wallet.
-  const own = user.wallet!;
+  // Before they've added a wallet (or while their employer hasn't confirmed them), nothing.
+  if (!user.wallet || user.status !== "active") {
+    return { kind: "worker", viewer, cfg: { ...cfg, wallets: [], contacts: [] }, allows: () => false };
+  }
+  const own = user.wallet;
   const isOwn = (a: Address) => lc(a) === lc(own);
   const me: Entry = { address: own, name: "You", kind: "worker" };
   const employer: Entry = { address: payout, name: business.name, kind: "employer" };

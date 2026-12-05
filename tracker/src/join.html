@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Join Morcoin</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --border: rgba(11, 11, 11, 0.10); --accent: #2370cd; --accent-ink: #ffffff;
+  --critical-ink: #b42324; --critical-wash: rgba(220, 60, 61, 0.08); --good-ink: #006c10;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --border: rgba(255, 255, 255, 0.10); --accent: #519ced; --accent-ink: #0b0b0b;
+    --critical-ink: #eb6263; --critical-wash: rgba(220, 60, 61, 0.16); --good-ink: #53c556;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+  --border: rgba(255, 255, 255, 0.10); --accent: #519ced; --accent-ink: #0b0b0b;
+  --critical-ink: #eb6263; --critical-wash: rgba(220, 60, 61, 0.16); --good-ink: #53c556;
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: var(--page); color: var(--ink); font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; padding: 16px; }
+.card { width: 100%; max-width: 400px; background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 28px 24px; }
+h1 { margin: 0 0 4px; font-size: 22px; font-weight: 650; letter-spacing: -0.01em; }
+.brand { font-weight: 650; color: var(--ink-2); font-size: 14px; margin-bottom: 20px; }
+p { margin: 8px 0; color: var(--ink-2); }
+button { width: 100%; margin-top: 20px; padding: 12px 16px; border: 0; border-radius: 10px; background: var(--accent); color: var(--accent-ink); font: inherit; font-weight: 600; cursor: pointer; }
+button:disabled { opacity: 0.6; cursor: progress; }
+.error { display: none; margin-top: 16px; padding: 10px 12px; border-radius: 10px; background: var(--critical-wash); color: var(--critical-ink); font-size: 14px; }
+.who { margin: 16px 0 0; padding: 12px; border-radius: 10px; border: 1px solid var(--border); font-size: 14px; }
+.who strong { display: block; color: var(--ink); font-size: 15px; }
+.fine { font-size: 13px; margin-top: 20px; }
+label { display: block; margin-top: 14px; font-size: 14px; color: var(--ink-2); }
+input { display: block; width: 100%; margin-top: 4px; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--page); color: var(--ink); font: inherit; }
+input.code { font-size: 24px; letter-spacing: 0.3em; text-align: center; font-variant-numeric: tabular-nums; }
+.steps { display: flex; gap: 6px; margin-bottom: 16px; }
+.steps span { flex: 1; height: 4px; border-radius: 2px; background: var(--border); }
+.steps span.on { background: var(--accent); }
+a { color: var(--accent); }
+</style>
+<script src="/assets/webauthn.js"></script>
+</head>
+<body>
+<main class="card">
+  <div class="brand">Morcoin</div>
+  <div class="steps" aria-hidden="true"><span id="s1" class="on"></span><span id="s2"></span><span id="s3"></span></div>
+
+  <form id="step1">
+    <h1>Create your account</h1>
+    <p>Get paid as you work. You'll add the wallet that receives your pay after this.</p>
+    <label>Company join code<input id="joinCode" autocomplete="off" autocapitalize="characters" required placeholder="e.g. BEAN-7K2Q"></label>
+    <label>Your full name<input id="name" autocomplete="name" required></label>
+    <label>Email<input id="email" type="email" autocomplete="email" required></label>
+    <button type="submit" id="startBtn">Email me a code</button>
+    <p class="fine">Use the email your employer has for you, so we can match you to your pay. Already have an account? <a href="/login">Sign in</a></p>
+  </form>
+
+  <form id="step2" hidden>
+    <h1>Check your email</h1>
+    <p id="sentTo"></p>
+    <label>6-digit code<input id="code" class="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" required></label>
+    <button type="submit" id="verifyBtn">Continue</button>
+    <p class="fine"><a href="#" id="restart">Use a different email</a></p>
+  </form>
+
+  <section id="step3" hidden>
+    <h1>Secure your account</h1>
+    <p>Create a passkey to sign in with Face ID, your fingerprint or your device PIN. No password to remember, and it can't be phished.</p>
+    <button id="passkeyBtn">Create passkey</button>
+  </section>
+
+  <div class="error" id="error" role="alert"></div>
+</main>
+<script>
+"use strict";
+const { startRegistration, browserSupportsWebAuthn } = SimpleWebAuthnBrowser;
+const $ = (id) => document.getElementById(id);
+const state = { signupId: null, flowId: null, options: null };
+
+function showError(msg) { const e = $("error"); e.textContent = msg; e.style.display = "block"; }
+function clearError() { $("error").style.display = "none"; }
+async function post(path, body) {
+  const res = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || "Something went wrong. Please try again.");
+  return data;
+}
+function friendly(e) {
+  if (e && e.name === "NotAllowedError") return "Cancelled, or the passkey prompt timed out. Try again when you're ready.";
+  if (e && e.name === "InvalidStateError") return "This device already has a passkey for this account. Sign in instead.";
+  return (e && e.message) || "Something went wrong. Please try again.";
+}
+async function busy(btn, label, fn) {
+  const old = btn.textContent;
+  btn.disabled = true; btn.textContent = label; clearError();
+  try { await fn(); } catch (e) { showError(friendly(e)); } finally { btn.disabled = false; btn.textContent = old; }
+}
+function show(n) {
+  for (const i of [1, 2, 3]) { $("step" + i).hidden = i !== n; $("s" + i).classList.toggle("on", i <= n); }
+}
+
+if (!browserSupportsWebAuthn()) showError("This browser doesn't support passkeys. Please update it, or use a recent version of Chrome, Safari, Edge or Firefox.");
+const fromUrl = location.pathname.split("/")[2];
+if (fromUrl) $("joinCode").value = decodeURIComponent(fromUrl).toUpperCase();
+
+$("step1").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  busy($("startBtn"), "Sending…", async () => {
+    const r = await post("/auth/signup/start", { joinCode: $("joinCode").value, name: $("name").value, email: $("email").value });
+    state.signupId = r.signupId;
+    $("sentTo").textContent = `We sent a code to ${$("email").value.trim()} to join ${r.businessName}. It expires in 15 minutes.`;
+    show(2); $("code").focus();
+  });
+});
+$("step2").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  busy($("verifyBtn"), "Checking…", async () => {
+    const r = await post("/auth/signup/verify", { signupId: state.signupId, code: $("code").value });
+    state.flowId = r.flowId; state.options = r.options;
+    show(3);
+  });
+});
+$("restart").addEventListener("click", (ev) => { ev.preventDefault(); $("code").value = ""; clearError(); show(1); });
+$("passkeyBtn").addEventListener("click", () => busy($("passkeyBtn"), "Waiting for your device…", async () => {
+  const response = await startRegistration({ optionsJSON: state.options });
+  await post("/auth/signup/finish", { flowId: state.flowId, response });
+  location.replace("/");
+}));
+</script>
+</body>
+</html>

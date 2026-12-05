@@ -53,6 +53,7 @@ Accounts (Morcoin staff only; run on the server):
   accounts add-business --name "Bean There Coffee" --wallet 0x…
   accounts add-person --email a@b.com --name "Maya Johnson" --role worker|manager|admin
                       [--business "Bean There Coffee"] [--wallet 0x…]   (prints an invite link)
+                      Workers usually sign themselves up at /join/<join code> instead.
   accounts invite --email a@b.com     New invite link, e.g. to add a passkey on a new phone
   accounts disable --email a@b.com    Blocks sign-in immediately
 
@@ -179,6 +180,8 @@ async function main() {
         for (const b of accounts.businesses()) {
           if (!payroll.schedule(b.id)) payroll.setSchedule({ businessId: b.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 9000, defaultWithholdingBps: 3000 });
         }
+        console.log("\nNew workers can sign themselves up (codes are printed here instead of emailed in the demo):");
+        for (const b of accounts.businesses()) console.log(`  ${b.name}: ${origin}/join/${b.joinCode}`);
         console.log(`\nManagers can upload examples/timesheet-clean.csv or examples/timesheet-with-mistakes.csv at ${origin}/import`);
         console.log(`Demo API key for Bean There Coffee (shown once):\n  ${earnings.createApiKey(bean.id, "demo")}`);
         console.log("");
@@ -422,7 +425,7 @@ function accountsCommand(accounts: Accounts, sub: string | undefined) {
   switch (sub) {
     case "list": {
       const biz = new Map(accounts.businesses().map((b) => [b.id, b]));
-      for (const b of biz.values()) console.log(`Business  ${b.name.padEnd(28)} payout wallet ${b.payoutWallet}`);
+      for (const b of biz.values()) console.log(`Business  ${b.name.padEnd(28)} payout wallet ${b.payoutWallet}  join code ${b.joinCode}`);
       for (const u of accounts.users()) {
         const where = u.businessId ? biz.get(u.businessId)?.name : "Morcoin";
         const keys = accounts.passkeysOf(u.id).length;
