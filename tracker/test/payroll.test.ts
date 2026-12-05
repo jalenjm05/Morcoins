@@ -47,7 +47,7 @@ test("estimate: 90% of cautious take-home pay can be pulled early", () => {
   assert.equal(usd(p.estimate.pullable), "$194.04"); // 90% of it
   assert.equal(p.estimate.withholdingSource, "business default");
   assert.deepEqual(p.estimate.lines, [
-    "$308.00 gross − 30% estimated withholding (business default) = $215.60",
+    "$308.00 gross − 30% taken out (business default) = $215.60",
     "= $215.60 estimated take-home pay",
     "Can pull early: 90% of $215.60 = $194.04; the rest arrives on payday",
   ]);
@@ -116,7 +116,8 @@ test("estimates learn from confirmed paychecks, always erring cautious", () => {
   w.shift("b", "maya@example.com", "2026-12-14", "200.00");
   const p = w.payroll.paycheck(w.maya.id, "2026-12-14", "2026-12-15");
   assert.equal(p.estimate.withholdingSource, "recent paychecks");
-  assert.equal(p.estimate.withholdingBps, 1512, "63.18 / 418 = 15.115%, rounded up");
+  assert.equal(p.estimate.taxBps, 1512, "63.18 / 418 = 15.115%, rounded up");
+  assert.equal(p.estimate.withholdingBps, 2110, "cross-check: 88.18 / 418 taken out in total");
   assert.equal(usd(p.estimate.fixedDeductions), "$25.00");
   assert.equal(usd(p.estimate.takeHome), "$144.76"); // 200 × 84.88% − 25
   assert.equal(usd(p.estimate.pullable), "$130.28"); // 90% of 144.76, rounded down
@@ -196,22 +197,75 @@ test("a worker's rate from their regular paycheck: each day's work after taxes",
   // Maya's last biweekly paycheck before Morcoin: $20/h × 80 h.
   const r = w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1600"), taxes: $("286"), deductions: $("50"), net: $("1264") });
   assert.equal(r.takeHomeBps, 7900, "1264 / 1600 = 79% take-home");
+  assert.equal(r.taxBps, 1788, "286 / 1600 = 17.875%, rounded up");
   assert.throws(() => w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1600"), taxes: $("286"), deductions: $("50"), net: $("1300") }), /doesn't add up/);
 
-  // A full 8-hour day at $20/h.
+  // A full 8-hour day at $20/h. The $50 per-paycheck deduction comes out of the first day in full.
   w.earnings.ingest(w.bean.id, "api", [{ sourceRef: "d1", worker: { email: "maya@example.com" }, workDate: "2026-12-01", hours: 8_000_000n, rate: $("20"), amount: $("160"), basis: "gross", gross: $("160") }], "t", "t");
   const p = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-01");
-  assert.deepEqual(p.days.map((d) => [d.date, usd(d.gross!), usd(d.takeHome)]), [["2026-12-01", "$160.00", "$126.40"]]);
-  assert.equal(usd(p.estimate.pullable), "$113.76", "90% today; the other $12.64 comes on payday");
+  assert.deepEqual(p.days.map((d) => [d.date, usd(d.gross!), usd(d.takeHome)]), [["2026-12-01", "$160.00", "$131.39"]]);
+  assert.deepEqual(p.estimate.lines, [
+    "$160.00 gross",
+    "− $28.61 taxes (17.88% of gross)",
+    "− $50.00 Deductions (per paycheck, taken out in full up front)",
+    "= $81.39 estimated take-home pay",
+    "Can pull early: 90% of $81.39 = $73.25; the rest arrives on payday",
+  ]);
 
-  // Ten such days make the same paycheck the business would have paid.
+  // Ten such days: within 8 cents of the real paycheck, on the low side.
   for (let i = 2; i <= 10; i++) {
     const day = `2026-12-${String(i < 6 ? i : i + 2).padStart(2, "0")}`;
     w.earnings.ingest(w.bean.id, "api", [{ sourceRef: `d${i}`, worker: { email: "maya@example.com" }, workDate: day, amount: $("160"), basis: "gross", gross: $("160") }], "t", "t");
   }
   const full = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-01");
-  assert.equal(usd(full.estimate.takeHome), "$1,264.00");
+  assert.equal(usd(full.estimate.takeHome), "$1,263.92");
+  assert.equal(usd(full.available), "$1,137.52");
   w.payroll.requestPull(w.maya.id, full.available, "2026-12-12");
   const c = w.payroll.confirmPaycheck(w.bean.id, "payroll", { worker: { email: "maya@example.com" }, periodDate: "2026-12-12", gross: $("1600"), taxes: $("286"), deductions: $("50"), net: $("1264") }, "rosa") as any;
-  assert.equal(usd(c.leftOnPayday), "$126.40", "the 10% held back arrives at once on payday");
+  assert.equal(usd(c.leftOnPayday), "$126.48", "the held-back part arrives at once on payday");
+  assert.deepEqual(c.warnings, []);
+});
+
+test("deductions: itemized flat and percent, checked against the paycheck", () => {
+  const w = world();
+  const items = [
+    { name: "Health insurance", perPaycheck: $("50") },
+    { name: "401(k)", percentBps: 500 },
+  ];
+  // 5% of 1600 = 80; 50 + 80 = 130 total deductions.
+  assert.throws(() => w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1600"), taxes: $("286"), deductions: $("120"), net: $("1194"), items }), /add up to \$130\.00 on this paycheck, but the deductions total is \$120\.00/);
+  w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1600"), taxes: $("286"), deductions: $("130"), net: $("1184"), items });
+  w.shift("a", "maya@example.com", "2026-12-01", "800.00");
+  const p = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-02");
+  // 800 − 143.04 tax − 50 − 40 = 566.96; cross-check 800 × 74% = 592
+  assert.deepEqual(p.estimate.deductions.map((d) => [d.name, d.kind, usd(d.amount)]), [["401(k)", "percent", "$40.00"], ["Health insurance", "per paycheck", "$50.00"]]);
+  assert.equal(usd(p.estimate.takeHome), "$566.96");
+
+  // A garnishment starts: the business updates the list and the limit drops at once.
+  w.payroll.setDeductions(w.maya.id, [...items, { name: "Wage garnishment", perPaycheck: $("200") }]);
+  assert.equal(usd(w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-02").estimate.takeHome), "$366.96");
+  assert.throws(() => w.payroll.setDeductions(w.maya.id, [{ name: "x", percentBps: 0 }]), /percent/);
+});
+
+test("deductions: pay above the usual paycheck is assumed taxed at a higher bracket", () => {
+  const w = world();
+  w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1000"), taxes: $("150"), deductions: $("0"), net: $("850") });
+  w.shift("a", "maya@example.com", "2026-12-01", "1500.00");
+  const p = w.payroll.paycheck(w.maya.id, "2026-12-01", "2026-12-02");
+  // 1500 × 15% = 225, plus (1500 − 1000) × (40% − 15%) = 125 more.
+  assert.ok(p.estimate.lines.includes("− $125.00 extra tax assumed on $500.00 above the usual $1,000.00 paycheck (at least 40%)"));
+  assert.equal(usd(p.estimate.takeHome), "$1,150.00");
+});
+
+test("deductions payroll shows but the list misses are learned, and flagged", () => {
+  const w = world();
+  w.payroll.setRateFromPaycheck(w.maya.id, { gross: $("1000"), taxes: $("150"), deductions: $("50"), net: $("800"), items: [{ name: "Health insurance", perPaycheck: $("50") }] });
+  w.shift("a", "maya@example.com", "2026-12-01", "1000.00");
+  const c = w.payroll.confirmPaycheck(w.bean.id, "payroll", { worker: { email: "maya@example.com" }, periodDate: "2026-12-01", gross: $("1000"), taxes: $("150"), deductions: $("125"), net: $("725") }, "rosa") as any;
+  assert.ok(c.warnings.some((x: string) => /Deductions were \$75\.00 more than the deductions on file/.test(x)));
+  assert.ok(c.warnings.some((x: string) => /came in below Morcoin's estimate/.test(x)));
+  w.shift("b", "maya@example.com", "2026-12-14", "1000.00");
+  const next = w.payroll.paycheck(w.maya.id, "2026-12-14", "2026-12-15");
+  assert.ok(next.estimate.deductions.some((d) => d.name === "Other deductions seen on recent paychecks" && d.amount === $("75")));
+  assert.equal(usd(next.estimate.takeHome), "$725.00");
 });

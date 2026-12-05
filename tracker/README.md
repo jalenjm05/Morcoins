@@ -154,32 +154,44 @@ Taxes are withheld per **paycheck**, on the whole pay period's gross, by the bus
 left on payday = confirmed take-home pay − everything pulled early
 ```
 
-**Each day's pay after taxes.** The business already pays each worker on a regular schedule, so it knows what share of their gross they take home. Morcoin records that once per worker from a recent paycheck, and from then on every approved day is worth `gross × take-home share`:
+**Each day's pay after taxes and deductions.** The business already pays each worker on a regular schedule, so it knows their taxes and deductions. Morcoin records them once per worker from a recent paycheck, which must add up to the cent:
+
+- **Taxes** as a share of gross (rounded up).
+- **Each deduction**, either a flat amount per paycheck (health insurance, a garnishment) or a percent of gross (401(k)). Itemized deductions must add up to the paycheck's deductions total.
+- The worker's **usual paycheck gross**.
+- Their **overall take-home share** (net ÷ gross), as a cross-check.
 
 ```
-Maya's last paycheck: $1,600 gross − $286 taxes − $50 deductions = $1,264  →  takes home 79%
-One 8-hour day at $20/h = $160 gross  →  $126.40 after taxes
-She can cash out $113.76 today (90%); the other $12.64 comes with her paycheck
+Maya's last paycheck: $1,600 gross − $286 taxes − $50 health insurance = $1,264
+One 8-hour day at $20/h = $160 gross
+  − $28.61 taxes (17.88%, rounded up)
+  − $50.00 health insurance (the whole paycheck's deduction, taken out on day one)
+  = $81.39  →  she can cash out $73.25 today
+Ten days: $1,263.92 estimated (8 cents under the real $1,264); $1,137.52 cashable; $126.48 on payday
 ```
+
+**Always on the underpaying side.** When there's any doubt, the estimate goes low, and the difference arrives on payday:
+- Taxes and percent deductions round up; take-home rounds down.
+- Per-paycheck deductions come out in full, as soon as the period starts.
+- Pay above the usual paycheck (overtime, extra shifts) is assumed taxed at least 40%, in case it lands in a higher bracket.
+- The estimate is the **lower** of the itemized math and the overall take-home share.
+- Rates only go up automatically. The tax share is the highest of the business's figure and the last three confirmed paychecks. If payroll takes out a deduction that isn't on file, it's added to future estimates ("Other deductions seen on recent paychecks") and flagged.
+- When payroll confirms, anything higher than expected (taxes, deductions, or take-home below the estimate) is flagged.
+
+Deductions can change at any time, and the cash-out limit adjusts immediately:
 
 ```bash
-npm run tracker -- payroll rate --email maya@example.com --gross 1600 --taxes 286 --deductions 50 --net 1264
-# or many at once: POST /api/v1/worker-rates {"workers":[{"worker":{"email":"…"},"gross":"1600.00","net":"1264.00"}]}
+npm run tracker -- payroll rate --email maya@example.com --gross 1600 --taxes 286 --net 1184 \
+                                --item "Health insurance=50.00" --item "401(k)=5%"
+npm run tracker -- payroll deductions --email maya@example.com \
+                                --item "Health insurance=50.00" --item "401(k)=5%" --item "Wage garnishment=200.00"
+# By API:
+#   POST /api/v1/worker-rates {"workers":[{"worker":{"email":"…"},"gross":"1600.00","taxes":"286.00","net":"1184.00",
+#                              "deductions":[{"name":"Health insurance","amount":"50.00"},{"name":"401(k)","percent":"5"}]}]}
+#   POST /api/v1/deductions   {"workers":[{"worker":{"email":"…"},"deductions":[...]}]}
 ```
 
-**Before payroll confirms**, workers can pull up to **90% of their estimated take-home pay** (adjustable per business). The other 10% arrives at once on payday, together with any difference once payroll's real numbers are in. It's a share of take-home pay, not gross, so money owed in taxes is never handed out early.
-
-```
-estimated take-home = take-home amounts the business stated
-                    + gross amounts × (1 − assumed withholding)
-                    − deductions per paycheck
-can pull now        = estimated take-home × 90% − already pulled
-```
-
-Assumed withholding comes from, in order:
-1. A setting for that worker (e.g. 0% for a contractor).
-2. The **highest** rate on their last three confirmed paychecks, rounded up, plus the largest deductions on them.
-3. The business's default (30% unless set), used only until the first confirmed paycheck.
+**Before payroll confirms**, workers can cash out up to **90% of that estimated take-home pay** (adjustable per business). The rest arrives at once on payday, along with whatever the estimate held back. Workers with nothing on file yet are estimated at 30% taken out until the business sends their numbers or their first paycheck is confirmed.
 
 Every amount a worker can receive is rounded **down** to the cent.
 

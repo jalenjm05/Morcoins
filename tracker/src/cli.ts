@@ -14,7 +14,24 @@ import { Earnings } from "./earnings.ts";
 import { analyzeFile } from "./sheet.ts";
 import { CONNECTORS } from "./connectors.ts";
 import { formatHours, formatUsd, parseMoney } from "./money.ts";
-import { FREQUENCIES, Payroll, type Frequency } from "./payroll.ts";
+import { FREQUENCIES, Payroll, type DeductionItem, type Frequency } from "./payroll.ts";
+
+/** --item "Health insurance=50.00" or --item "401(k)=5%" */
+function parseItems(list: string[] | undefined): DeductionItem[] {
+  return (list ?? []).map((raw) => {
+    const i = raw.lastIndexOf("=");
+    if (i <= 0) throw new Error(`--item "${raw}": use "Name=50.00" (per paycheck) or "Name=5%" (of gross)`);
+    const name = raw.slice(0, i).trim(), v = raw.slice(i + 1).trim();
+    if (v.endsWith("%")) {
+      const m = /^(\d{1,3})(?:\.(\d{1,2}))?%$/.exec(v);
+      if (!m) throw new Error(`--item "${raw}": bad percent`);
+      return { name, percentBps: Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) };
+    }
+    const a = parseMoney(v);
+    if (a === null) throw new Error(`--item "${raw}": bad amount`);
+    return { name, perPaycheck: a };
+  });
+}
 
 const HELP = `Morcoin USDC tracker (read-only)
 
@@ -53,8 +70,10 @@ Pay periods and paychecks (Morcoin staff):
                    Pay calendar, the share of estimated take-home pay workers can pull early,
                    and the withholding assumed until a worker has confirmed paychecks
   payroll worker --email … [--withholding 0] [--deductions 25.00]   Per-worker estimate settings
-  payroll rate --email … --gross 1600.00 --net 1264.00 [--taxes 286.00 --deductions 50.00]
-                  Worker's after-tax rate, from a regular paycheck the business already ran
+  payroll rate --email … --gross 1600.00 --taxes 286.00 --net 1184.00
+               [--item "Health insurance=50.00" --item "401(k)=5%"] [--deductions 130.00]
+                  Worker's taxes and deductions, from a regular paycheck the business already ran
+  payroll deductions --email … --item "Wage garnishment=200.00" …   Replace the deduction list
   payroll show --email … [--date 2026-12-04]      A worker's paycheck: estimate, pulled, what's left
   payroll confirm --business … --email … --date <period end> --gross 418.00 --net 329.82
                   [--taxes 63.18] [--deductions 25.00]   Final numbers from payroll; settles the paycheck
@@ -94,6 +113,7 @@ const { positionals, values } = parseArgs({
     gross: { type: "string" },
     net: { type: "string" },
     taxes: { type: "string" },
+    item: { type: "string", multiple: true },
   },
 });
 
@@ -339,12 +359,21 @@ function payrollCommand(accounts: Accounts, payroll: Payroll, sub: string | unde
     }
     case "rate": {
       const u = worker();
+      const items = parseItems(values.item);
       const r = payroll.setRateFromPaycheck(u.id, {
         gross: money(values.gross, "gross"), net: money(values.net, "net"),
         taxes: values.taxes === undefined ? null : money(values.taxes, "taxes"),
         deductions: values.deductions === undefined ? null : money(values.deductions, "deductions"),
+        items: items.length ? items : undefined,
       });
-      console.log(`${u.name} takes home ${r.takeHomeBps / 100}% of gross. A full $160 day comes to ${formatUsd((160_000_000n * BigInt(r.takeHomeBps)) / 10_000n / 10_000n * 10_000n)} after taxes.`);
+      for (const d of r.deductions) console.log(`  deduction: ${d.name}, ${"perPaycheck" in d ? `${formatUsd(d.perPaycheck)} per paycheck` : `${d.percentBps / 100}% of gross`}`);
+      console.log(`${u.name}: ${r.taxBps === null ? "" : `taxes ${r.taxBps / 100}% of gross; `}takes home ${r.takeHomeBps / 100}% of gross overall.`);
+      return;
+    }
+    case "deductions": {
+      const u = worker();
+      payroll.setDeductions(u.id, parseItems(values.item));
+      console.log(`Saved ${values.item?.length ?? 0} deduction(s) for ${u.name}.`);
       return;
     }
     case "show": {

@@ -31,7 +31,26 @@ import type { Earning, Earnings } from "./earnings.ts";
 import { analyzeFile, ROLE_LABELS, type Mapping, type SheetReport } from "./sheet.ts";
 import { CONNECTORS, translate } from "./connectors.ts";
 import { formatHours, formatUsd, parseMoney } from "./money.ts";
-import { Payroll, PayrollError, type Paycheck } from "./payroll.ts";
+import { Payroll, PayrollError, type DeductionItem, type Paycheck } from "./payroll.ts";
+
+/** [{"name":"Health insurance","amount":"50.00"},{"name":"401(k)","percent":"5"}] -> items, or an error message. */
+function parseDeductionItems(v: unknown): DeductionItem[] | string {
+  if (!Array.isArray(v)) return 'deductions must be a list like [{"name":"Health insurance","amount":"50.00"},{"name":"401(k)","percent":"5"}]';
+  const out: DeductionItem[] = [];
+  for (const d of v) {
+    const name = typeof d?.name === "string" ? d.name : "";
+    if (d?.amount !== undefined) {
+      const a = parseMoney(String(d.amount));
+      if (a === null) return `${name || "deduction"}: can't read amount`;
+      out.push({ name, perPaycheck: a });
+    } else if (d?.percent !== undefined) {
+      const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(String(d.percent).trim());
+      if (!m) return `${name || "deduction"}: percent must be a number like "5" or "2.5"`;
+      out.push({ name, percentBps: Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) });
+    } else return `${name || "deduction"}: give "amount" (per paycheck) or "percent" (of gross)`;
+  }
+  return out;
+}
 import type { IncomingEarning } from "./earnings.ts";
 
 const page = (name: string) => new URL(`./${name}`, import.meta.url);
@@ -77,7 +96,7 @@ const m = (v: bigint | null) => (v === null ? null : formatUsd(v));
 export const paycheckJson = (p: Paycheck) => ({
   period: p.period, state: p.state, shifts: p.shifts,
   days: p.days.map((d) => ({ date: d.date, hours: d.hours === null ? null : formatHours(d.hours), gross: m(d.gross), takeHome: m(d.takeHome) })), approvedGross: m(p.approvedGross), shiftsWithoutGross: p.shiftsWithoutGross,
-  estimate: { ...p.estimate, fixedDeductions: m(p.estimate.fixedDeductions), takeHome: m(p.estimate.takeHome), pullable: m(p.estimate.pullable) },
+  estimate: { ...p.estimate, deductions: p.estimate.deductions.map((d) => ({ ...d, amount: formatUsd(d.amount) })), fixedDeductions: m(p.estimate.fixedDeductions), takeHome: m(p.estimate.takeHome), pullable: m(p.estimate.pullable) },
   pulled: m(p.pulled), available: m(p.available),
   confirmed: p.confirmed && { ...p.confirmed, gross: m(p.confirmed.gross), taxes: m(p.confirmed.taxes), deductions: m(p.confirmed.deductions), net: m(p.confirmed.net), leftOnPayday: m(p.confirmed.leftOnPayday), shortfall: m(p.confirmed.shortfall) },
 });
@@ -157,13 +176,39 @@ export function startServer(opts: ServerOptions): Promise<Server> {
           if (!worker) return { index: i, result: "rejected", reason: problem };
           const gross = money(p.gross), net = money(p.net);
           if (gross === null || net === null) return { index: i, result: "rejected", reason: 'needs "gross" and "net" from a recent paycheck' };
+          let items: DeductionItem[] | undefined, dedTotal: bigint | null = null;
+          if (Array.isArray(p.deductions)) {
+            const parsed = parseDeductionItems(p.deductions);
+            if (typeof parsed === "string") return { index: i, result: "rejected", reason: parsed };
+            items = parsed;
+          } else dedTotal = money(p.deductions);
           try {
-            const r = payroll.setRateFromPaycheck(worker.id, { gross, net, taxes: money(p.taxes), deductions: money(p.deductions) });
+            const r = payroll.setRateFromPaycheck(worker.id, { gross, net, taxes: money(p.taxes), deductions: dedTotal, items });
             return { index: i, result: "saved", worker: worker.name, takeHomePercent: r.takeHomeBps / 100 };
           } catch (e) {
             if (e instanceof PayrollError) return { index: i, result: "rejected", reason: e.message };
             throw e;
           }
+        }),
+      };
+    }
+    if (path === "/api/v1/deductions") {
+      const list = Array.isArray(body.workers) ? body.workers : null;
+      if (!list || list.length > 5000) throw new HttpError(400, 'Expected { "workers": [ { "worker": {...}, "deductions": [...] } ] }.');
+      return {
+        results: list.map((p: any, i: number) => {
+          const w = p?.worker ?? {};
+          const { worker, problem } = earnings.resolveWorker(businessId, "api", {
+            email: typeof w.email === "string" ? w.email : undefined, externalId: typeof w.employeeId === "string" ? w.employeeId : undefined, name: typeof w.name === "string" ? w.name : undefined,
+          });
+          if (!worker) return { index: i, result: "rejected", reason: problem };
+          const items = parseDeductionItems(p.deductions);
+          if (typeof items === "string") return { index: i, result: "rejected", reason: items };
+          try { payroll.setDeductions(worker.id, items); } catch (e) {
+            if (e instanceof PayrollError) return { index: i, result: "rejected", reason: e.message };
+            throw e;
+          }
+          return { index: i, result: "saved", worker: worker.name, deductions: items.length };
         }),
       };
     }
@@ -282,7 +327,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     }
 
     if (req.method !== "POST") return send(405, "text/plain", "Method not allowed", { Allow: "GET, POST" });
-    if (path === "/api/v1/earnings" || path === "/api/v1/paychecks" || path === "/api/v1/worker-rates" || path.startsWith("/api/v1/connectors/")) return json(200, await handleApi(req, path));
+    if (path === "/api/v1/earnings" || path === "/api/v1/paychecks" || path === "/api/v1/worker-rates" || path === "/api/v1/deductions" || path.startsWith("/api/v1/connectors/")) return json(200, await handleApi(req, path));
     if (req.headers.origin !== origin.origin) return json(403, { error: "Request blocked: wrong origin." });
     if (!String(req.headers["content-type"]).startsWith("application/json")) return json(415, { error: "Expected JSON." });
     if (path.startsWith("/auth/") && rateLimited(req)) return json(429, { error: "Too many attempts. Wait a few minutes and try again." });
