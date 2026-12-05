@@ -5,6 +5,7 @@ import ManagerDemo from "./ManagerDemo";
 export const metadata: Metadata = {
   title: "Contact Morcoin: bring same-day pay to your team",
   description: "Businesses: tell us about your team and we'll get in touch about offering same-day pay in stablecoins.",
+  alternates: { canonical: "/contact" },
 };
 
 export default function ContactPage() {

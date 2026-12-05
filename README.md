@@ -18,7 +18,7 @@ Stablecoins are digital dollars: each one is worth $1. They move in minutes, any
 
 ---
 
-Follow us on X: [@morcoins](https://x.com/morcoins)
+Live at **[morcoins.site](https://morcoins.site)** · Follow us on X: [@morcoins](https://x.com/morcoins)
 
 ## Website
 
