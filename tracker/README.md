@@ -146,6 +146,59 @@ npm run tracker -- earnings connectors
 
 `examples/` has a clean timesheet and one with typical mistakes to try.
 
+## Paychecks: pulling early and what's left
+
+Taxes are withheld per **paycheck**, on the whole pay period's gross, by the business's payroll. A single shift has no final tax amount. So when a worker pulls money before payday, Morcoin treats it as an **advance against that paycheck**, and settles the paycheck once payroll confirms its real numbers:
+
+```
+left on payday = confirmed take-home pay − everything pulled early
+```
+
+**Before payroll confirms**, take-home pay can only be estimated, so workers can pull a capped share of a deliberately cautious estimate:
+
+```
+estimated take-home = take-home amounts the business stated
+                    + gross amounts × (1 − assumed withholding)
+                    − deductions per paycheck
+can pull now        = estimated take-home × access share (default 50%) − already pulled
+```
+
+Assumed withholding comes from, in order:
+1. A setting for that worker (e.g. 0% for a contractor).
+2. The **highest** rate on their last three confirmed paychecks, rounded up, plus the largest deductions on them.
+3. The business's default (30% unless set).
+
+Every amount a worker can receive is rounded **down** to the cent.
+
+**When payroll confirms** (on the API, the command line, or later the dashboard), the paycheck must add up exactly: gross − taxes − deductions = take-home, to the cent, or it's refused with the difference. Then:
+- What's left is scheduled to send on payday.
+- The pay period closes: its shifts can't be changed or added to.
+- Payroll gross that differs from the approved shifts is flagged (PTO, a bonus, a missing shift).
+- Sending the same paycheck again changes nothing. Different numbers for a confirmed paycheck are refused and need support.
+- If early pulls ever exceed the real take-home pay (say, an unexpected garnishment), the shortfall is recorded and shown. Nothing is taken from future pay automatically.
+- After payday, a worker can't pull from that period until payroll confirms it.
+- A pull that fails on-chain is given back to that period, even after it was settled.
+
+Pulls are checked and recorded in one database transaction, so two requests at once can't spend the same pay. Each pull is taken from the oldest open pay period first. Every setting change, pull and confirmation is logged.
+
+```bash
+npm run tracker -- payroll schedule --business "Bean There Coffee" --frequency biweekly --anchor 2026-11-29 --payday-lag 5 --access 50 --withholding 30
+npm run tracker -- payroll worker  --email luis@example.com --withholding 0          # contractor
+npm run tracker -- payroll show    --email maya@example.com
+npm run tracker -- payroll confirm --business "Bean There Coffee" --email maya@example.com --date 2026-12-12 \
+                                   --gross 418.00 --taxes 63.18 --deductions 25.00 --net 329.82
+npm run tracker -- payroll due
+```
+
+Payroll systems can confirm many paychecks at once:
+
+```bash
+curl -X POST https://dash.morcoin.com/api/v1/paychecks -H "Authorization: Bearer mk_…" -H "Content-Type: application/json" \
+  -d '{"paychecks":[{"worker":{"email":"maya@example.com"},"periodEnd":"2026-12-12","gross":"418.00","taxes":"63.18","deductions":"25.00","net":"329.82"}]}'
+```
+
+**What Morcoin does not calculate:** the tax itself (federal and state income tax, Social Security, Medicare, local taxes, W-4s, filings). That stays with the business's payroll provider, which is licensed and liable for it. Morcoin's job is to make sure the money already pulled plus the money sent on payday equals the paycheck payroll confirmed, exactly.
+
 ## Setup
 
 Requires Node.js 22.18 or newer.

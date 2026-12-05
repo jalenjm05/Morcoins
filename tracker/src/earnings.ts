@@ -28,6 +28,10 @@ export interface IncomingEarning {
   rate?: bigint | null;
   /** Exact amount to send, in USDC millionths. */
   amount: bigint;
+  /** "net": amount is the business's take-home figure for the shift. "gross": before taxes. Default net. */
+  basis?: "net" | "gross";
+  /** Gross pay for the shift, when the source states or implies it. */
+  gross?: bigint | null;
   cancelled?: boolean;
   note?: string;
 }
@@ -43,6 +47,8 @@ export interface Earning {
   hours: bigint | null;
   rate: bigint | null;
   amount: bigint;
+  basis: "net" | "gross";
+  gross: bigint | null;
   status: EarningStatus;
   approvedAt: string;
   updatedAt: string;
@@ -68,6 +74,8 @@ export class Earnings {
   readonly db: DatabaseSync;
   readonly accounts: Accounts;
   maxShiftPay = DEFAULT_MAX_SHIFT_PAY;
+  /** Set by Payroll: returns a reason if this worker's pay period for that date is closed. */
+  periodLock: (workerId: string, workDate: string) => string | null = () => null;
 
   constructor(accounts: Accounts) {
     this.accounts = accounts;
@@ -124,6 +132,9 @@ export class Earnings {
         revoked_at TEXT
       );
     `);
+    const cols = (this.db.prepare("PRAGMA table_info(earnings)").all() as any[]).map((c) => c.name);
+    if (!cols.includes("basis")) this.db.exec("ALTER TABLE earnings ADD COLUMN basis TEXT NOT NULL DEFAULT 'net'");
+    if (!cols.includes("gross_raw")) this.db.exec("ALTER TABLE earnings ADD COLUMN gross_raw TEXT");
   }
 
   // ---- Matching people in a source to Morcoin workers ----
@@ -188,6 +199,8 @@ export class Earnings {
           if (it.amount <= 0n) { reject("amount to pay must be more than $0"); continue; }
           if (it.amount > this.maxShiftPay) { reject(`${formatUsd(it.amount)} is over the ${formatUsd(this.maxShiftPay)} per-shift safety limit; confirm with the business`); continue; }
           if (it.amount % 10_000n !== 0n) { reject("amount has fractions of a cent"); continue; }
+          if (it.gross != null && (it.gross < 0n || it.gross % 10_000n !== 0n)) { reject("gross pay must be a whole number of cents"); continue; }
+          if (it.gross != null && (it.basis ?? "net") === "net" && it.amount > it.gross) { reject("take-home pay is more than gross pay"); continue; }
         }
         const { worker, problem } = this.resolveWorker(businessId, source, it.worker);
         if (!worker) { reject(problem!); continue; }
@@ -196,14 +209,24 @@ export class Earnings {
         const fields = {
           worker_id: worker.id, work_date: it.workDate,
           hours_micro: it.hours?.toString() ?? null, rate_micro: it.rate?.toString() ?? null, amount_raw: it.amount.toString(),
+          basis: it.basis ?? "net", gross_raw: it.basis === "gross" ? it.amount.toString() : it.gross?.toString() ?? null,
         };
+        const lockNew = this.periodLock(worker.id, it.workDate);
+        const lockOld = existing ? this.periodLock(existing.worker_id, existing.work_date) : null;
 
+        if (lockNew || lockOld) {
+          const same0 = existing && !it.cancelled && Object.entries(fields).every(([k, v]) => existing[k] === v);
+          if (same0) { s.unchanged++; s.outcomes.push({ ref: it.sourceRef, result: "unchanged", earningId: existing.id }); continue; }
+          s.conflicts++; s.outcomes.push({ ref: it.sourceRef, result: "conflict", reason: (lockOld ?? lockNew)! });
+          continue;
+        }
         if (!existing) {
           if (it.cancelled) { reject("can't cancel a shift we never received"); continue; }
           const id = randomUUID();
           this.db.prepare(`INSERT INTO earnings (id, business_id, worker_id, source, source_ref, work_date, hours_micro, rate_micro, amount_raw, status, import_id, approved_at, updated_at)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'available', ?, ?, ?)`)
             .run(id, businessId, fields.worker_id, source, it.sourceRef, fields.work_date, fields.hours_micro, fields.rate_micro, fields.amount_raw, importId, t, t);
+          this.db.prepare("UPDATE earnings SET basis = ?, gross_raw = ? WHERE id = ?").run(fields.basis, fields.gross_raw, id);
           this.event(id, actor, "approved", { ...fields, note: it.note ?? null, importId });
           s.added++; s.outcomes.push({ ref: it.sourceRef, result: "added", earningId: id });
           continue;
@@ -222,9 +245,9 @@ export class Earnings {
           s.cancelled++; s.outcomes.push({ ref: it.sourceRef, result: "cancelled", earningId: existing.id });
           continue;
         }
-        const before = { worker_id: existing.worker_id, work_date: existing.work_date, hours_micro: existing.hours_micro, rate_micro: existing.rate_micro, amount_raw: existing.amount_raw, status: existing.status };
-        this.db.prepare("UPDATE earnings SET worker_id = ?, work_date = ?, hours_micro = ?, rate_micro = ?, amount_raw = ?, status = 'available', updated_at = ?, import_id = ? WHERE id = ?")
-          .run(fields.worker_id, fields.work_date, fields.hours_micro, fields.rate_micro, fields.amount_raw, t, importId, existing.id);
+        const before = { worker_id: existing.worker_id, work_date: existing.work_date, hours_micro: existing.hours_micro, rate_micro: existing.rate_micro, amount_raw: existing.amount_raw, basis: existing.basis, gross_raw: existing.gross_raw, status: existing.status };
+        this.db.prepare("UPDATE earnings SET worker_id = ?, work_date = ?, hours_micro = ?, rate_micro = ?, amount_raw = ?, basis = ?, gross_raw = ?, status = 'available', updated_at = ?, import_id = ? WHERE id = ?")
+          .run(fields.worker_id, fields.work_date, fields.hours_micro, fields.rate_micro, fields.amount_raw, fields.basis, fields.gross_raw, t, importId, existing.id);
         this.event(existing.id, actor, "changed", { before, after: fields, importId });
         s.updated++; s.outcomes.push({ ref: it.sourceRef, result: "updated", earningId: existing.id });
       }
@@ -261,7 +284,7 @@ export class Earnings {
     return rows.map((r) => ({
       id: r.id, businessId: r.business_id, workerId: r.worker_id, workerName: r.worker_name, source: r.source, sourceRef: r.source_ref,
       workDate: r.work_date, hours: r.hours_micro === null ? null : BigInt(r.hours_micro), rate: r.rate_micro === null ? null : BigInt(r.rate_micro),
-      amount: BigInt(r.amount_raw), status: r.status, approvedAt: r.approved_at, updatedAt: r.updated_at,
+      amount: BigInt(r.amount_raw), basis: r.basis, gross: r.gross_raw === null ? null : BigInt(r.gross_raw), status: r.status, approvedAt: r.approved_at, updatedAt: r.updated_at,
     }));
   }
 

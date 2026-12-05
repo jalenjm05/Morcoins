@@ -13,7 +13,8 @@ import { Accounts, INVITE_HOURS, ROLES, type Role } from "./accounts.ts";
 import { Earnings } from "./earnings.ts";
 import { analyzeFile } from "./sheet.ts";
 import { CONNECTORS } from "./connectors.ts";
-import { formatHours, formatUsd } from "./money.ts";
+import { formatHours, formatUsd, parseMoney } from "./money.ts";
+import { FREQUENCIES, Payroll, type Frequency } from "./payroll.ts";
 
 const HELP = `Morcoin USDC tracker (read-only)
 
@@ -46,6 +47,17 @@ Approved earnings (Morcoin staff; managers use the Import page instead):
   earnings link --business … --source square --external-id TM_123 --email maya@…
   earnings connectors   Which systems can send hours today
 
+Pay periods and paychecks (Morcoin staff):
+  payroll schedule --business … --frequency weekly|biweekly|semimonthly|monthly --anchor 2026-11-29
+                   --payday-lag 5 [--access 50] [--withholding 30]
+                   Pay calendar, the share of estimated take-home pay workers can pull early,
+                   and the withholding assumed until a worker has confirmed paychecks
+  payroll worker --email … [--withholding 0] [--deductions 25.00]   Per-worker estimate settings
+  payroll show --email … [--date 2026-12-04]      A worker's paycheck: estimate, pulled, what's left
+  payroll confirm --business … --email … --date <period end> --gross 418.00 --net 329.82
+                  [--taxes 63.18] [--deductions 25.00]   Final numbers from payroll; settles the paycheck
+  payroll due [--date …]                          Paychecks with money left to send on payday
+
 Options:
   --config path    Address book and settings (default: config/wallets.json)
   RPC URL can be overridden with the MORCOIN_RPC_URL environment variable.`;
@@ -71,6 +83,15 @@ const { positionals, values } = parseArgs({
     commit: { type: "boolean", default: false },
     source: { type: "string" },
     "external-id": { type: "string" },
+    frequency: { type: "string" },
+    anchor: { type: "string" },
+    "payday-lag": { type: "string" },
+    access: { type: "string" },
+    withholding: { type: "string" },
+    deductions: { type: "string" },
+    gross: { type: "string" },
+    net: { type: "string" },
+    taxes: { type: "string" },
   },
 });
 
@@ -132,6 +153,10 @@ async function main() {
         console.log("\nDemo sign-in links (each works once; open in a private window to try another person):");
         for (const i of demo.setupAccounts(accounts)) console.log(`  ${i.label}:\n    ${inviteLink(i.token)}`);
         const bean = accounts.findBusiness("Bean There Coffee")!;
+        const payroll = new Payroll(earnings);
+        for (const b of accounts.businesses()) {
+          if (!payroll.schedule(b.id)) payroll.setSchedule({ businessId: b.id, frequency: "biweekly", anchor: "2026-11-29", paydayLagDays: 5, accessBps: 5000, defaultWithholdingBps: 3000 });
+        }
         console.log(`\nManagers can upload examples/timesheet-clean.csv or examples/timesheet-with-mistakes.csv at ${origin}/import`);
         console.log(`Demo API key for Bean There Coffee (shown once):\n  ${earnings.createApiKey(bean.id, "demo")}`);
         console.log("");
@@ -174,6 +199,11 @@ async function main() {
     case "earnings": {
       const accounts = new Accounts(cfg.accountsDbPath);
       try { await earningsCommand(accounts, new Earnings(accounts), positionals[1]); } finally { accounts.close(); }
+      return;
+    }
+    case "payroll": {
+      const accounts = new Accounts(cfg.accountsDbPath);
+      try { payrollCommand(accounts, new Payroll(new Earnings(accounts)), positionals[1]); } finally { accounts.close(); }
       return;
     }
     case "accounts": {
@@ -260,6 +290,87 @@ async function earningsCommand(accounts: Accounts, earnings: Earnings, sub: stri
     }
     default:
       throw new Error("usage: earnings import|list|api-key|revoke-keys|link|connectors (see --help)");
+  }
+}
+
+/** "30" or "30%" or "12.5" -> basis points. */
+function percentToBps(v: string, flag: string): number {
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?%?$/.exec(v.trim());
+  const bps = m ? Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) : NaN;
+  if (!(bps >= 0 && bps <= 10_000)) throw new Error(`--${flag} must be a percentage from 0 to 100`);
+  return bps;
+}
+
+function payrollCommand(accounts: Accounts, payroll: Payroll, sub: string | undefined) {
+  const need = (v: string | undefined, flag: string) => { if (!v) throw new Error(`--${flag} is required`); return v; };
+  const money = (v: string | undefined, flag: string) => { const x = parseMoney(need(v, flag)); if (x === null) throw new Error(`--${flag}: not an amount`); return x; };
+  const business = () => {
+    const b = accounts.findBusiness(need(values.business, "business"));
+    if (!b) throw new Error(`no business matches "${values.business}"`);
+    return b;
+  };
+  const worker = () => {
+    const u = accounts.userByEmail(need(values.email, "email"));
+    if (!u || u.role !== "worker") throw new Error(`no worker with email ${values.email}`);
+    return u;
+  };
+  switch (sub) {
+    case "schedule": {
+      const b = business();
+      const frequency = need(values.frequency, "frequency") as Frequency;
+      if (!FREQUENCIES.includes(frequency)) throw new Error(`--frequency must be ${FREQUENCIES.join(", ")}`);
+      payroll.setSchedule({
+        businessId: b.id, frequency, anchor: need(values.anchor, "anchor"), paydayLagDays: Number(need(values["payday-lag"], "payday-lag")),
+        accessBps: percentToBps(values.access ?? "50", "access"), defaultWithholdingBps: percentToBps(values.withholding ?? "30", "withholding"),
+      });
+      console.log(`${b.name}: ${frequency} pay periods from ${values.anchor}, payday ${values["payday-lag"]} days after each period ends.`);
+      return;
+    }
+    case "worker": {
+      const u = worker();
+      payroll.setWorkerSettings(u.id, {
+        withholdingBps: values.withholding === undefined ? null : percentToBps(values.withholding, "withholding"),
+        fixedDeductions: values.deductions === undefined ? null : money(values.deductions, "deductions"),
+      });
+      console.log(`Saved estimate settings for ${u.name}.`);
+      return;
+    }
+    case "show": {
+      const u = worker();
+      const p = payroll.paycheck(u.id, values.date ?? new Date().toISOString().slice(0, 10));
+      console.log(`${u.name}: pay period ${p.period.start} to ${p.period.end}, payday ${p.period.payday} (${p.state.replace("_", " ")})`);
+      console.log(`  ${p.shifts} approved shift(s), ${formatUsd(p.approvedGross)} gross${p.shiftsWithoutGross ? ` (+${p.shiftsWithoutGross} without gross)` : ""}`);
+      for (const l of p.estimate.lines) console.log(`  ${l}`);
+      console.log(`  Pulled early: ${formatUsd(p.pulled)}. Can pull now: ${formatUsd(p.available)}.`);
+      if (p.confirmed) {
+        const c = p.confirmed;
+        console.log(`  Confirmed by payroll: gross ${formatUsd(c.gross)}${c.taxes !== null ? ` − taxes ${formatUsd(c.taxes)}` : ""}${c.deductions !== null ? ` − deductions ${formatUsd(c.deductions)}` : ""} = take-home ${formatUsd(c.net)}`);
+        console.log(`  Left to send on payday: ${formatUsd(c.net)} − ${formatUsd(p.pulled)} pulled = ${formatUsd(c.leftOnPayday)}${c.shortfall ? ` (SHORTFALL ${formatUsd(c.shortfall)})` : ""}`);
+        for (const w of c.warnings) console.log(`  note: ${w}`);
+      }
+      return;
+    }
+    case "confirm": {
+      const b = business();
+      const r = payroll.confirmPaycheck(b.id, "cli", {
+        worker: { email: need(values.email, "email") }, periodDate: need(values.date, "date"),
+        gross: money(values.gross, "gross"), net: money(values.net, "net"),
+        taxes: values.taxes === undefined ? null : money(values.taxes, "taxes"),
+        deductions: values.deductions === undefined ? null : money(values.deductions, "deductions"),
+      }, "cli");
+      if ("reason" in r) throw new Error(`${r.result}: ${r.reason}`);
+      console.log(`${r.result === "unchanged" ? "Already confirmed" : "Confirmed"}: ${r.workerName}, ${r.period.start} to ${r.period.end}. Left to send on ${r.period.payday}: ${formatUsd(r.leftOnPayday)}.`);
+      for (const w of r.warnings) console.log(`  note: ${w}`);
+      return;
+    }
+    case "due": {
+      const due = payroll.dueOnPayday(values.date);
+      if (due.length === 0) return console.log("Nothing due.");
+      for (const d of due) console.log(`${d.payday}  ${d.workerName.padEnd(18)} ${formatUsd(d.amount).padStart(10)}  (period from ${d.periodStart})`);
+      return;
+    }
+    default:
+      throw new Error("usage: payroll schedule|worker|show|confirm|due (see --help)");
   }
 }
 

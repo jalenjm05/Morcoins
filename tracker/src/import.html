@@ -437,7 +437,7 @@ function renderReport() {
     el("td", { class: "num", text: x.pay ?? "" }),
     el("td", { class: "small", text: x.messages.join(" ") || "Matches" }))));
 
-  const needAck = r.payBasis && r.payBasis !== "net";
+  const needAck = false;
   $("ackBox").hidden = !needAck; $("ack").checked = false;
   $("ackText").textContent = `I confirm workers should receive these amounts as shown (${basis}), with nothing withheld.`;
   $("confirmNote").textContent = t.errors ? `${t.errors} row${t.errors === 1 ? "" : "s"} with errors will be skipped. Fix them in the sheet and upload again any time.` : "";

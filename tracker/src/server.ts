@@ -30,7 +30,8 @@ import { rows, toCsv } from "./report.ts";
 import type { Earning, Earnings } from "./earnings.ts";
 import { analyzeFile, ROLE_LABELS, type Mapping, type SheetReport } from "./sheet.ts";
 import { CONNECTORS, translate } from "./connectors.ts";
-import { formatHours, formatUsd } from "./money.ts";
+import { formatHours, formatUsd, parseMoney } from "./money.ts";
+import { Payroll, PayrollError, type Paycheck } from "./payroll.ts";
 import type { IncomingEarning } from "./earnings.ts";
 
 const page = (name: string) => new URL(`./${name}`, import.meta.url);
@@ -69,7 +70,15 @@ interface Preview { businessId: string; userId: string; label: string; items: In
 
 const earningJson = (e: Earning) => ({
   id: e.id, worker: e.workerName, date: e.workDate, hours: e.hours === null ? null : formatHours(e.hours),
-  amount: formatUsd(e.amount), status: e.status, source: e.source, approvedAt: e.approvedAt, updatedAt: e.updatedAt,
+  amount: formatUsd(e.amount), basis: e.basis, gross: e.gross === null ? null : formatUsd(e.gross), status: e.status, source: e.source, approvedAt: e.approvedAt, updatedAt: e.updatedAt,
+});
+
+const m = (v: bigint | null) => (v === null ? null : formatUsd(v));
+export const paycheckJson = (p: Paycheck) => ({
+  period: p.period, state: p.state, shifts: p.shifts, approvedGross: m(p.approvedGross), shiftsWithoutGross: p.shiftsWithoutGross,
+  estimate: { ...p.estimate, fixedDeductions: m(p.estimate.fixedDeductions), takeHome: m(p.estimate.takeHome), pullable: m(p.estimate.pullable) },
+  pulled: m(p.pulled), available: m(p.available),
+  confirmed: p.confirmed && { ...p.confirmed, gross: m(p.confirmed.gross), taxes: m(p.confirmed.taxes), deductions: m(p.confirmed.deductions), net: m(p.confirmed.net), leftOnPayday: m(p.confirmed.leftOnPayday), shortfall: m(p.confirmed.shortfall) },
 });
 
 interface Flow { kind: "register" | "login"; challenge: string; inviteToken?: string; expires: number }
@@ -77,6 +86,7 @@ interface Flow { kind: "register" | "login"; challenge: string; inviteToken?: st
 export function startServer(opts: ServerOptions): Promise<Server> {
   const { cfg, ledger, accounts, earnings, status, demo } = opts;
   const previews = new Map<string, Preview>();
+  const payroll = new Payroll(earnings);
   const apiCalls = new Map<string, number[]>();
   const origin = new URL(opts.origin);
   const rpID = origin.hostname;
@@ -132,8 +142,27 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     apiCalls.set(businessId, recent);
     if (recent.length > 120) throw new HttpError(429, "Too many requests. Max 120 per minute.");
     if (!String(req.headers["content-type"]).startsWith("application/json")) throw new HttpError(415, "Expected JSON.");
-    const id = path === "/api/v1/earnings" ? "morcoin" : path.slice("/api/v1/connectors/".length);
     const body = await readJson(req, MAX_API_BODY);
+    if (path === "/api/v1/paychecks") {
+      const list = Array.isArray(body.paychecks) ? body.paychecks : null;
+      if (!list || list.length > 5000) throw new HttpError(400, 'Expected { "paychecks": [ ... ] } with at most 5,000 entries.');
+      const money = (v: unknown) => (v === undefined || v === null ? null : parseMoney(String(v)));
+      return {
+        results: list.map((p: any, i: number) => {
+          const gross = money(p?.gross), net = money(p?.net), taxes = money(p?.taxes), deductions = money(p?.deductions);
+          if (gross === null || net === null) return { index: i, result: "rejected", reason: 'every paycheck needs "gross" and "net" as decimal strings' };
+          if ((p.taxes != null && taxes === null) || (p.deductions != null && deductions === null)) return { index: i, result: "rejected", reason: "can't read taxes or deductions" };
+          const w = p.worker ?? {};
+          const r = payroll.confirmPaycheck(businessId, "api", {
+            worker: { email: typeof w.email === "string" ? w.email : undefined, externalId: typeof w.employeeId === "string" ? w.employeeId : undefined, name: typeof w.name === "string" ? w.name : undefined },
+            periodDate: String(p.periodEnd ?? p.periodDate ?? ""), gross, net, taxes, deductions,
+          }, "api:paychecks");
+          if ("reason" in r) return { index: i, ...r };
+          return { index: i, result: r.result, worker: r.workerName, period: r.period, leftOnPayday: formatUsd(r.leftOnPayday), shortfall: formatUsd(r.shortfall), warnings: r.warnings };
+        }),
+      };
+    }
+    const id = path === "/api/v1/earnings" ? "morcoin" : path.slice("/api/v1/connectors/".length);
     let r;
     try { r = translate(id, body); } catch (e) { throw new HttpError(400, e instanceof Error ? e.message : "Bad request."); }
     const summary = earnings.ingest(businessId, id === "morcoin" ? "api" : id, r.items, `api:${id}`, `${id} API`);
@@ -191,6 +220,24 @@ export function startServer(opts: ServerOptions): Promise<Server> {
             earnings: b ? earnings.list({ businessId: b.id }).slice(0, 500).map(earningJson) : [],
           });
         }
+        case "/api/paycheck": {
+          if (!user) return json(401, { error: "Please sign in." });
+          if (user.role === "worker") {
+            if (!user.businessId || !payroll.schedule(user.businessId)) return json(200, { scheduled: false });
+            return json(200, {
+              scheduled: true, available: formatUsd(payroll.available(user.id)),
+              paychecks: payroll.paychecks(user.id).slice(0, 12).map(paycheckJson),
+              pulls: payroll.pulls(user.id).slice(0, 50).map((p) => ({ ...p, amount: formatUsd(p.amount) })),
+            });
+          }
+          const b = user.role === "manager" ? accounts.business(user.businessId ?? "") : accounts.business(new URL(req.url ?? "/", origin).searchParams.get("business") ?? "");
+          if (!b) return json(400, { error: "Choose a business." });
+          const sched = payroll.schedule(b.id);
+          return json(200, {
+            business: { id: b.id, name: b.name }, schedule: sched ?? null,
+            workers: sched ? accounts.workersOf(b.id).map((w) => ({ name: w.name, paychecks: payroll.paychecks(w.id).slice(0, 3).map(paycheckJson) })) : [],
+          });
+        }
         case "/":
           if (!user) return send(302, "text/plain", "", { Location: "/login" });
           return send(200, "text/html; charset=utf-8", readFileSync(page("dashboard.html"), "utf8"));
@@ -211,7 +258,7 @@ export function startServer(opts: ServerOptions): Promise<Server> {
     }
 
     if (req.method !== "POST") return send(405, "text/plain", "Method not allowed", { Allow: "GET, POST" });
-    if (path === "/api/v1/earnings" || path.startsWith("/api/v1/connectors/")) return json(200, await handleApi(req, path));
+    if (path === "/api/v1/earnings" || path === "/api/v1/paychecks" || path.startsWith("/api/v1/connectors/")) return json(200, await handleApi(req, path));
     if (req.headers.origin !== origin.origin) return json(403, { error: "Request blocked: wrong origin." });
     if (!String(req.headers["content-type"]).startsWith("application/json")) return json(415, { error: "Expected JSON." });
     if (path.startsWith("/auth/") && rateLimited(req)) return json(429, { error: "Too many attempts. Wait a few minutes and try again." });
@@ -301,12 +348,22 @@ export function startServer(opts: ServerOptions): Promise<Server> {
         const p = typeof body.previewId === "string" ? previews.get(body.previewId) : undefined;
         if (!p || p.userId !== user?.id || p.expires < Date.now()) return json(400, { error: "This preview expired. Upload the file again." });
         businessFor(user, p.businessId);
-        if (p.payBasis !== "net" && body.acknowledgeGross !== true) {
-          return json(400, { error: "This file has no take-home pay column. Confirm that these amounts are what workers should receive." });
-        }
         previews.delete(body.previewId);
         const { importId, outcomes, ...counts } = earnings.ingest(p.businessId, "spreadsheet", p.items, user!.email, p.label);
         return json(200, { importId, ...counts, problems: outcomes.filter((o) => o.result === "rejected" || o.result === "conflict") });
+      }
+      case "/api/pull": {
+        if (!user) return json(401, { error: "Please sign in." });
+        if (user.role !== "worker") return json(403, { error: "Only workers can pull their own pay." });
+        const amount = typeof body.amount === "string" ? parseMoney(body.amount) : null;
+        if (amount === null) return json(400, { error: 'Send the amount as a string, e.g. "50.00".' });
+        try {
+          const r = payroll.requestPull(user.id, amount);
+          return json(200, { pullId: r.pullId, amount: formatUsd(amount), available: formatUsd(payroll.available(user.id)) });
+        } catch (e) {
+          if (e instanceof PayrollError) return json(400, { error: e.message });
+          throw e;
+        }
       }
       case "/api/api-key": {
         const b = businessFor(user, body.businessId);

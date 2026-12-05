@@ -66,7 +66,10 @@ function translateMorcoin(payload: unknown): ConnectorResult {
       if (s.hours !== undefined && s.hours !== null && hours === null) throw new Bad(`Can't read "hours" ${JSON.stringify(s.hours)}.`);
       const rate = s.rate === undefined || s.rate === null ? null : parseMoney(str(s.rate));
       if (s.rate !== undefined && s.rate !== null && rate === null) throw new Bad(`Can't read "rate" ${JSON.stringify(s.rate)}.`);
-      out.items.push({ sourceRef: str(s.id), worker, workDate, hours, rate, amount, cancelled: s.cancelled === true, note: str(s.note) || undefined });
+      const basis = s.basis === "gross" ? "gross" : "net";
+      const gross = s.gross === undefined || s.gross === null ? null : parseMoney(str(s.gross));
+      if (s.gross !== undefined && s.gross !== null && gross === null) throw new Bad(`Can't read "gross" ${JSON.stringify(s.gross)}.`);
+      out.items.push({ sourceRef: str(s.id), worker, workDate, hours, rate, amount, basis, gross, cancelled: s.cancelled === true, note: str(s.note) || undefined });
     } catch (e) {
       if (!(e instanceof Bad)) throw e;
       out.skipped.push({ ref, reason: e.message });
@@ -140,6 +143,7 @@ function translateSquare(payload: unknown): ConnectorResult {
         hours: (seconds * MICRO) / 3600n,
         rate: rateCents * 10_000n,
         amount: payCents * 10_000n,
+        basis: "gross",
         note: tipCents > 0n ? `Square: includes $${(tipCents / 100n)}.${String(tipCents % 100n).padStart(2, "0")} cash tips; gross before taxes` : "Square: gross before taxes",
       });
     } catch (e) {

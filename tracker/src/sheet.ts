@@ -188,7 +188,7 @@ export function analyzeTable(rows: Cell[][], opts: AnalyzeOptions): SheetReport 
     mapping.net !== undefined ? "net" : mapping.gross !== undefined ? "gross" : (mapping.hours !== undefined || mapping.clockIn !== undefined) && mapping.rate !== undefined ? "hours_x_rate" : null;
   if (!payBasis) return { ...empty("We found the workers but no way to tell what to pay. Add a take-home (net) pay column, or gross pay, or hours and an hourly rate."), headers, headerRow: headerRow + 1 };
   if (payBasis !== "net") {
-    notices.push(`This sheet has no take-home (net) pay column, so the amounts paid would be ${payBasis === "gross" ? "gross pay" : "hours × rate"}, before any taxes or deductions. That's only right if these workers have nothing withheld, e.g. independent contractors. Otherwise add a net pay column.`);
+    notices.push(`This sheet has no take-home (net) pay column, so these are ${payBasis === "gross" ? "gross pay" : "hours × rate"} amounts, before taxes. Workers can only pull an estimated share early; the rest is settled when payroll confirms each paycheck.`);
   }
   if (mapping.date === undefined) {
     if (opts.defaultDate && parseDate(opts.defaultDate)) notices.push(`No date column, so every row uses ${parseDate(opts.defaultDate)}.`);
@@ -341,7 +341,7 @@ export function analyzeTable(rows: Cell[][], opts: AnalyzeOptions): SheetReport 
         occurrences.set(base, n);
         ref = fp([base, String(n)]);
       }
-      items.push({ sourceRef: ref, worker: who, workDate: date, hours, rate, amount: pay });
+      items.push({ sourceRef: ref, worker: who, workDate: date, hours, rate, amount: pay, basis: payBasis === "net" ? "net" : "gross", gross: gross ?? expectedGross ?? null });
     }
   });
 

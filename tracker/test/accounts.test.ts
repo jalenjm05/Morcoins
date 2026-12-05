@@ -251,11 +251,11 @@ test("server: managers import spreadsheets for their own business only", async (
     assert.equal(done.added, 1);
     assert.equal((await post("/api/import/commit", { previewId: prev.previewId }, people.rosa)).status, 400, "a preview commits once");
 
-    // Gross-only sheets need an explicit confirmation.
+    // Gross-only sheets are stored as gross, so only an estimated share can be pulled early.
     const gross = await (await post("/api/import/preview", { filename: "g.csv", data: sheet("Name,Date,Gross Pay\nLuis Ortega,2026-12-04,90\n") }, people.rosa)).json();
     assert.equal(gross.payBasis, "gross");
-    assert.equal((await post("/api/import/commit", { previewId: gross.previewId }, people.rosa)).status, 400);
-    assert.equal((await (await post("/api/import/commit", { previewId: gross.previewId, acknowledgeGross: true }, people.rosa)).json()).added, 1);
+    assert.equal((await (await post("/api/import/commit", { previewId: gross.previewId }, people.rosa)).json()).added, 1);
+    assert.equal(earnings.list({ workerId: people.luis.id })[0].basis, "gross");
 
     // What each person can read.
     const rosaView = await (await fetch(origin + "/api/earnings", { headers: { cookie: cookie(people.rosa) } })).json();
@@ -309,6 +309,46 @@ test("server: systems push shifts with a business API key", async () => {
     assert.equal((await push("/api/v1/connectors/gusto", {})).status, 400, "planned connectors say so");
     // Keys only work for their own business, and cookies/origin don't matter for this route.
     assert.equal(earnings.list({ businessId: accounts.findBusiness("Northside Fitness")!.id }).length, 0);
+  } finally {
+    server.close();
+  }
+});
+
+test("server: workers pull from their own paycheck; payroll confirms by API", async () => {
+  const { cfg, ledger, accounts, people } = await world();
+  const earnings = new Earnings(accounts);
+  const { Payroll } = await import("../src/payroll.ts");
+  const payroll = new Payroll(earnings);
+  const bean = accounts.findBusiness("Bean There Coffee")!;
+  const today = new Date().toISOString().slice(0, 10);
+  payroll.setSchedule({ businessId: bean.id, frequency: "monthly", anchor: "2026-01-01", paydayLagDays: 28, accessBps: 5000, defaultWithholdingBps: 2000 });
+  earnings.ingest(bean.id, "api", [{ sourceRef: "s1", worker: { email: "maya@example.com" }, workDate: today, amount: 200_000_000n, basis: "gross" }], "t", "t");
+  const port = await freePort();
+  const origin = `http://127.0.0.1:${port}`;
+  const server = await startServer({ cfg, ledger, accounts, earnings, status: newStatus(true), demo: false, host: "127.0.0.1", port, origin });
+  const cookie = (u: { id: string }) => `morcoin_session=${accounts.createSession(u.id)}`;
+  const post = (path: string, body: unknown, who: { id: string }) =>
+    fetch(origin + path, { method: "POST", headers: { "content-type": "application/json", origin, cookie: cookie(who) }, body: JSON.stringify(body) });
+  try {
+    const mine = await (await fetch(origin + "/api/paycheck", { headers: { cookie: cookie(people.maya) } })).json();
+    assert.equal(mine.available, "$80.00"); // 200 × 80% × 50%
+    assert.equal((await post("/api/pull", { amount: "80.01" }, people.maya)).status, 400);
+    assert.equal((await post("/api/pull", { amount: "50" }, people.rosa)).status, 403, "managers can't pull for workers");
+    const pulled = await (await post("/api/pull", { amount: "50.00" }, people.maya)).json();
+    assert.equal(pulled.available, "$30.00");
+    const luis = await (await fetch(origin + "/api/paycheck", { headers: { cookie: cookie(people.luis) } })).json();
+    assert.equal(luis.available, "$0.00", "one worker's pulls never touch another's pay");
+
+    const key = earnings.createApiKey(bean.id, "payroll");
+    const res = await (await fetch(origin + "/api/v1/paychecks", {
+      method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
+      body: JSON.stringify({ paychecks: [
+        { worker: { email: "maya@example.com" }, periodEnd: today, gross: "200.00", taxes: "15.30", deductions: "0", net: "184.70" },
+        { worker: { email: "luis@example.com" }, periodEnd: today, gross: "100.00", taxes: "10", net: "80.00" },
+      ] }),
+    })).json();
+    assert.equal(res.results[0].leftOnPayday, "$134.70");
+    assert.match(res.results[1].reason, /doesn't add up/);
   } finally {
     server.close();
   }
