@@ -42,7 +42,7 @@ Without a database, signups are saved to `.data/signups.json`, which is for loca
 ### Deploy (Vercel)
 
 1. Import this repo in Vercel.
-2. Add a Postgres database (Vercel → Storage → Neon) and connect it to the project, then redeploy. The site finds the connection setting whether it's named `DATABASE_URL`, `POSTGRES_URL` or has a prefix (like `STORAGE_DATABASE_URL`). Tables are created automatically. If the database is ever unavailable and email is set up (step 4), each signup is emailed to you instead so none are lost.
+2. Add a Postgres database (Vercel → Storage → Supabase or Neon) and connect it to the project, then redeploy. The site finds the connection setting whether it's named `DATABASE_URL`, `POSTGRES_URL` or has a prefix (like `STORAGE_DATABASE_URL`). Row-level security is turned on for its tables, so Supabase's public API can't read them. Tables are created automatically. If the database is ever unavailable and email is set up (step 4), each signup is emailed to you instead so none are lost.
 3. Set `ADMIN_TOKEN` to a long random string. See `.env.example`.
 4. For contact-form emails, create a free [Resend](https://resend.com) account and an API key, then set:
    - `RESEND_API_KEY`: the key

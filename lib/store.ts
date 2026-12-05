@@ -1,6 +1,7 @@
 // Signup storage. Uses Postgres when a database URL is set (production), otherwise a
 // local JSON file so the site runs with zero setup during development.
-import { neon } from "@neondatabase/serverless";
+// Works with any Postgres host (Supabase, Neon, ...) over a standard connection.
+import postgres from "postgres";
 import { promises as fs } from "fs";
 import path from "path";
 
@@ -63,15 +64,39 @@ export function findDatabaseUrl(): { name: string; url: string } | null {
   return null;
 }
 
+/**
+ * Opens a connection pool. Query options in the URL (e.g. Supabase's sslmode=require&supa=base-pooler.x)
+ * are dropped, because the driver would forward unknown ones to the server, which can reject them.
+ * prepare: false keeps it compatible with connection poolers such as Supabase's (port 6543).
+ */
+function connect(url: string) {
+  const u = new URL(url);
+  const sslmode = u.searchParams.get("sslmode");
+  const local = ["localhost", "127.0.0.1", "::1"].includes(u.hostname);
+  u.search = "";
+  return postgres(u.toString(), {
+    ssl: sslmode === "disable" || (local && !sslmode) ? false : "require", // encrypted, like sslmode=require
+    prepare: false,
+    fetch_types: false,
+    max: 3,
+    idle_timeout: 20,
+    connect_timeout: 10,
+    onnotice: () => {},
+  });
+}
+
 /** Plain-language reason a database call failed, safe to show publicly (no hosts or passwords). */
 export function describeDbError(e: unknown): string {
-  const m = (e instanceof Error ? `${e.message} ${String((e as { cause?: unknown }).cause ?? "")}` : String(e)).toLowerCase();
-  if (m.includes("password authentication failed") || m.includes("authentication")) return "The database rejected the password in the database setting.";
-  if (m.includes("connection string") || m.includes("invalid url")) return "The database setting isn't a valid database address.";
-  if (m.includes("enotfound") || m.includes("fetch failed") || m.includes("getaddrinfo")) return "The database server couldn't be reached.";
-  if (m.includes("does not exist")) return "The database named in the setting doesn't exist.";
-  if (m.includes("suspended") || m.includes("quota") || m.includes("exceeded")) return "The database is paused or over its plan limits.";
-  return "The database returned an error.";
+  const code = String((e as { code?: unknown })?.code ?? "");
+  const m = (e instanceof Error ? e.message : String(e)).toLowerCase();
+  if (code === "28P01" || code === "28000" || m.includes("password authentication failed")) return "The database rejected the username or password in the database setting.";
+  if (m.includes("tenant or user not found")) return "The database rejected the username in the database setting.";
+  if (code === "ERR_INVALID_URL" || m.includes("invalid url")) return "The database setting isn't a valid database address.";
+  if (code === "ENOTFOUND" || code === "EAI_AGAIN") return "The database server's address couldn't be found.";
+  if (code === "ECONNREFUSED" || code === "ECONNRESET" || code === "CONNECT_TIMEOUT" || code === "ETIMEDOUT") return "The database server couldn't be reached. If it's a free Supabase project, check that it isn't paused.";
+  if (code === "3D000") return "The database named in the setting doesn't exist.";
+  if (code === "42501") return "The database user isn't allowed to create or change the tables.";
+  return `The database returned an error${code ? ` (code ${code})` : ""}.`;
 }
 
 function buildStats(rows: Row[]): Stats {
@@ -157,7 +182,7 @@ class FileStore implements Store {
 class PostgresStore implements Store {
   private sql;
   constructor(url: string) {
-    this.sql = neon(url);
+    this.sql = connect(url);
   }
   private ready: Promise<unknown> | null = null;
 
@@ -182,6 +207,10 @@ class PostgresStore implements Store {
           created_at     TIMESTAMPTZ NOT NULL DEFAULT now()
         )`;
       await this.sql`ALTER TABLE inquiries ADD COLUMN IF NOT EXISTS topic TEXT`;
+      // Supabase exposes tables through a public API unless row-level security is on. With RLS on and
+      // no policies, only this server's direct connection (the table owner) can read the emails.
+      await this.sql`ALTER TABLE signups ENABLE ROW LEVEL SECURITY`;
+      await this.sql`ALTER TABLE inquiries ENABLE ROW LEVEL SECURITY`;
     })().catch((e) => {
       this.ready = null; // retry on next request
       throw e;
@@ -260,7 +289,7 @@ export async function checkDatabase(): Promise<
   const db = findDatabaseUrl();
   if (!db) return { status: "missing" };
   try {
-    await neon(db.url)`SELECT 1`;
+    await getStore().getCompany("health-check"); // a light query; also creates the tables on first run
     return { status: "connected", setting: db.name };
   } catch (e) {
     console.error("health: database check failed", e);
