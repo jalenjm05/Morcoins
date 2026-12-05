@@ -1,0 +1,9 @@
+Bean There Coffee - Approved hours
+Pay period: Dec 1 - Dec 7 2026
+
+Employee Name,Email,Date,Clock In,Clock Out,Unpaid Break (min),Hours,Hourly Rate,Tips,Gross Pay,Taxes,Net Pay
+Maya Johnson,maya@example.com,12/01/2026,7:00 AM,3:30 PM,30,8.00,$22.00,$18.50,$194.50,$29.18,$165.32
+Luis Ortega,luis@example.com,12/01/2026,11:00 AM,5:00 PM,0,6.00,$19.50,$12.00,$129.00,$19.35,$109.65
+Priya Shah,priya@example.com,12/02/2026,6:00 AM,2:00 PM,30,7.50,$24.00,$0.00,$180.00,$27.00,$153.00
+Maya Johnson,maya@example.com,12/02/2026,7:00 AM,1:00 PM,0,6.00,$22.00,$9.25,$141.25,$21.19,$120.06
+Total,,,,,,27.50,,,"$644.75",$96.72,$548.03
